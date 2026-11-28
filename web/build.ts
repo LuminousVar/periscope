@@ -6,7 +6,7 @@
 //
 // --vm is the directory c2w --to-js wrote with LOAD_MODE=raw (out.js, *.wasm, args.json, pack/).
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync, readFileSync } from "node:fs";
+import { createReadStream, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { createGzip } from "node:zlib";
 import { execFileSync } from "node:child_process";
@@ -47,8 +47,53 @@ if (!fe.success) {
   process.exit(1);
 }
 copyFileSync(join(repo, "_headers"), join(dist, "_headers"));
-// web/public/* is served as is at the site root (coi-sw.js must sit next to index.html).
-for (const n of readdirSync(join(import.meta.dir, "public"))) copyFileSync(join(import.meta.dir, "public", n), join(dist, n));
+// web/public/ is served as is at the site root (coi-sw.js must sit next to index.html; wallpapers/).
+cpSync(join(import.meta.dir, "public"), dist, { recursive: true });
+
+// ---- documentation (the Documentation window) ---------------------------------------------------
+// Each Markdown file becomes an HTML fragment in dist/docs/, plus docs/index.json for the list.
+// Links between these files become "#doc:<slug>" so the window can follow them.
+const DOCS = [
+  { slug: "guide", file: "docs/USING.md", title: "Using Periscope", summary: "The desktop, the terminal, what runs where" },
+  { slug: "overview", file: "README.md", title: "Project overview", summary: "Status, deploying, running locally" },
+  { slug: "architecture", file: "docs/ARCHITECTURE.md", title: "Architecture", summary: "How c2w builds and runs the guest" },
+  { slug: "agent-requirements", file: "docs/AGENT_REQUIREMENTS.md", title: "Agent requirements", summary: "What the vendors publish, what they do not" },
+  { slug: "go-no-go", file: "docs/GO_NO_GO.md", title: "Feasibility", summary: "Blockers, decisions, measurements" },
+  { slug: "unkernel", file: "docs/UNKERNEL.md", title: "Why not unkernel", summary: "The evaluation behind the kernel choice" },
+  { slug: "versions", file: "VERSIONS.md", title: "Pinned versions", summary: "Every upstream input and its pin" },
+  { slug: "credits", file: "docs/CREDITS.md", title: "Credits", summary: "Wallpapers and third-party software" },
+];
+const bySource = new Map(DOCS.map((d) => [basename(d.file).toLowerCase(), d.slug]));
+const slugify = (t: string) =>
+  t.toLowerCase().replace(/<[^>]+>/g, "").replace(/&[a-z]+;/g, "").replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
+function renderDoc(md: string): string {
+  let html = Bun.markdown.html(md);
+  // ids on h2/h3, for anchors
+  html = html.replace(/<(h[23])>([\s\S]*?)<\/\1>/g, (_m, tag, inner) => `<${tag} id="${slugify(inner)}">${inner}</${tag}>`);
+  // links: other docs -> #doc:slug[:anchor]; web -> new tab; anything else (repo paths) -> plain text
+  html = html.replace(/<a href="([^"]*)">([\s\S]*?)<\/a>/g, (_m, href: string, text: string) => {
+    if (/^https?:\/\//.test(href)) return `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+    if (href.startsWith("#")) return `<a href="#doc::${href.slice(1)}">${text}</a>`;
+    const m = /([^/]+\.md)(?:#(.*))?$/i.exec(href);
+    const slug = m && bySource.get(m[1].toLowerCase());
+    if (slug) return `<a href="#doc:${slug}${m![2] ? ":" + m![2] : ""}">${text}</a>`;
+    return `<span class="path">${text}</span>`;
+  });
+  return html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, "</table></div>");
+}
+mkdirSync(join(dist, "docs"), { recursive: true });
+const docIndex: Array<{ slug: string; title: string; summary: string }> = [];
+for (const d of DOCS) {
+  const src = join(repo, d.file);
+  if (!existsSync(src)) {
+    log(`docs: ${d.file} missing, skipped`);
+    continue;
+  }
+  writeFileSync(join(dist, "docs", `${d.slug}.html`), renderDoc(readFileSync(src, "utf8")));
+  docIndex.push({ slug: d.slug, title: d.title, summary: d.summary });
+}
+writeFileSync(join(dist, "docs", "index.json"), JSON.stringify(docIndex));
+log(`docs: ${docIndex.length} documents`);
 log(`frontend: ${fe.outputs.map((o) => o.path.replace(dist + "/", "")).join(", ")}`);
 
 if (!withVm) {
@@ -171,4 +216,3 @@ if (biggest >= 25 * 1024 * 1024) throw new Error(`a file in ${vmBase} is ${bigge
 const total = files.reduce((n, f) => n + f.chunks.reduce((m, c) => m + c.size, 0), 0);
 log(`manifest: build ${buildId}, ${files.length} files, ${(total / 1048576).toFixed(1)} MiB to download, largest file ${(biggest / 1048576).toFixed(1)} MiB`);
 log(`dist: ${dist}`);
-void basename;
