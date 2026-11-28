@@ -1,6 +1,7 @@
 // Local static server for dist/ with the headers QEMU-Wasm needs (COOP/COEP for
 // SharedArrayBuffer), mirroring _headers on Cloudflare Pages.
-//   bun run web/serve.ts [--dir dist] [--port 8080] [--host 127.0.0.1]
+//   bun run web/serve.ts [--dir dist] [--port 8080] [--host 127.0.0.1] [--no-isolation]
+// --no-isolation leaves COOP/COEP/CORP out, like GitHub Pages, to test web/public/coi-sw.js.
 import { resolve, join, normalize, extname } from "node:path";
 import { statSync } from "node:fs";
 
@@ -12,6 +13,7 @@ const opt = (name: string, def: string) => {
 const root = resolve(opt("--dir", resolve(import.meta.dir, "../dist")));
 const port = Number(opt("--port", "8080"));
 const hostname = opt("--host", "127.0.0.1");
+const isolation = !args.includes("--no-isolation");
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -27,13 +29,15 @@ const TYPES: Record<string, string> = {
 
 function headersFor(path: string): Headers {
   const h = new Headers({
-    "Cross-Origin-Opener-Policy": "same-origin",
-    "Cross-Origin-Embedder-Policy": "require-corp",
-    "Cross-Origin-Resource-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Content-Type": TYPES[extname(path)] ?? "application/octet-stream",
   });
+  if (isolation) {
+    h.set("Cross-Origin-Opener-Policy", "same-origin");
+    h.set("Cross-Origin-Embedder-Policy", "require-corp");
+    h.set("Cross-Origin-Resource-Policy", "same-origin");
+  }
   if (path.startsWith("/vm/") || path.startsWith("/assets/")) h.set("Cache-Control", "public, max-age=31536000, immutable");
   else h.set("Cache-Control", "no-cache");
   return h;
@@ -57,4 +61,4 @@ const server = Bun.serve({
   },
 });
 
-console.log(`serving ${root} at http://${server.hostname}:${server.port}/ (COOP/COEP on)`);
+console.log(`serving ${root} at http://${server.hostname}:${server.port}/ (COOP/COEP ${isolation ? "on" : "off"})`);

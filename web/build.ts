@@ -47,6 +47,8 @@ if (!fe.success) {
   process.exit(1);
 }
 copyFileSync(join(repo, "_headers"), join(dist, "_headers"));
+// web/public/* is served as is at the site root (coi-sw.js must sit next to index.html).
+for (const n of readdirSync(join(import.meta.dir, "public"))) copyFileSync(join(import.meta.dir, "public", n), join(dist, n));
 log(`frontend: ${fe.outputs.map((o) => o.path.replace(dist + "/", "")).join(", ")}`);
 
 if (!withVm) {

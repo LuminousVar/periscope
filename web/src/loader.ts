@@ -22,6 +22,7 @@ export type Manifest = {
 };
 
 export type Progress = (file: string, done: number, total: number) => void;
+export type LoadStats = { fromNetwork: number; fromCache: number };
 
 const CACHE_PREFIX = "ebpf-lab-vm-";
 
@@ -50,7 +51,7 @@ async function openCache(buildId: string): Promise<Cache | null> {
   }
 }
 
-async function getChunk(url: string, chunk: Chunk, cache: Cache | null): Promise<Uint8Array> {
+async function getChunk(url: string, chunk: Chunk, cache: Cache | null, stats: LoadStats): Promise<Uint8Array<ArrayBuffer>> {
   let res: Response | undefined;
   if (cache) {
     try {
@@ -70,6 +71,8 @@ async function getChunk(url: string, chunk: Chunk, cache: Cache | null): Promise
     if (fromCache && cache) await cache.delete(url).catch(() => {});
     throw new Error(`${chunk.path}: SHA-256 or size mismatch (got ${digest}, ${body.byteLength} bytes)`);
   }
+  if (fromCache) stats.fromCache += body.byteLength;
+  else stats.fromNetwork += body.byteLength;
   if (cache && !fromCache) {
     await cache.put(url, new Response(body, { headers: { "Content-Type": "application/octet-stream" } })).catch(() => {});
   }
@@ -88,7 +91,7 @@ function isZero(b: Uint8Array): boolean {
   return true;
 }
 
-export async function loadFile(m: Manifest, f: VmFile, onProgress: Progress, cache: Cache | null): Promise<Uint8Array> {
+export async function loadFile(m: Manifest, f: VmFile, onProgress: Progress, cache: Cache | null, stats: LoadStats): Promise<Uint8Array> {
   const out = new Uint8Array(f.size);
   const compressed = f.chunks.reduce((n, c) => n + c.size, 0);
   let fetched = 0;
@@ -102,7 +105,7 @@ export async function loadFile(m: Manifest, f: VmFile, onProgress: Progress, cac
 
   if (f.encoding === "identity") {
     for (const c of f.chunks) {
-      place(await getChunk(m.base + c.path, c, cache));
+      place(await getChunk(m.base + c.path, c, cache, stats));
       fetched += c.size;
       onProgress(f.name, fetched, compressed);
     }
@@ -119,7 +122,7 @@ export async function loadFile(m: Manifest, f: VmFile, onProgress: Progress, cac
     })();
     try {
       for (const c of f.chunks) {
-        const data = await getChunk(m.base + c.path, c, cache);
+        const data = await getChunk(m.base + c.path, c, cache, stats);
         await writer.write(data);
         fetched += c.size;
         onProgress(f.name, fetched, compressed);
@@ -135,11 +138,22 @@ export async function loadFile(m: Manifest, f: VmFile, onProgress: Progress, cac
   return out;
 }
 
-export async function loadAll(m: Manifest, onProgress: Progress): Promise<Map<string, Uint8Array>> {
+export async function loadAll(m: Manifest, onProgress: Progress, stats: LoadStats): Promise<Map<string, Uint8Array>> {
   const cache = await openCache(m.buildId);
   const result = new Map<string, Uint8Array>();
   // Small files first, so a broken deployment fails fast.
   const order = [...m.files].sort((a, b) => a.size - b.size);
-  for (const f of order) result.set(f.name, await loadFile(m, f, onProgress, cache));
+  for (const f of order) result.set(f.name, await loadFile(m, f, onProgress, cache, stats));
   return result;
+}
+
+// Drop every cached VM build (Settings > Clear downloaded VM).
+export async function clearVmCache(): Promise<number> {
+  let n = 0;
+  try {
+    for (const key of await caches.keys()) {
+      if (key.startsWith(CACHE_PREFIX) && (await caches.delete(key))) n++;
+    }
+  } catch {}
+  return n;
 }

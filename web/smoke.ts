@@ -73,6 +73,21 @@ try {
     if (done) {
       marks.selftestDone = elapsed();
       code = Number(done[2]) === 0 ? 0 : 1;
+      // Typing round trip: input -> guest tty -> bash -> echo -> rendered. Median of 5.
+      await Bun.sleep(3000);
+      const lat: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const tok = `rtt${i}x${Math.random().toString(36).slice(2, 7)}`;
+        const s0 = Date.now();
+        await page.evaluate((t) => (window as any).ebpfLab.term.input(`echo ${t}\r`, true), tok);
+        for (let j = 0; j < 600; j++) {
+          const txt: string = await page.evaluate(() => (window as any).ebpfLab.dump());
+          if (txt.split("\n").some((l) => l.trim() === tok)) break;
+          await Bun.sleep(20);
+        }
+        lat.push(Date.now() - s0);
+      }
+      marks.echoMedianMs = String(lat.sort((x, y) => x - y)[2]);
       break;
     }
   }

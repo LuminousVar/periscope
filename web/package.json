@@ -5,14 +5,17 @@
   "scripts": {
     "build": "bun run build.ts",
     "serve": "bun run serve.ts",
-    "smoke": "bun run smoke.ts"
+    "smoke": "bun run smoke.ts",
+    "check": "tsc -p ."
   },
   "dependencies": {
     "@xterm/addon-fit": "0.10.0",
+    "@xterm/addon-webgl": "0.18.0",
     "@xterm/xterm": "5.5.0",
     "xterm-pty": "0.12.0"
   },
   "devDependencies": {
-    "playwright": "1.65.1"
+    "playwright": "1.65.1",
+    "typescript": "6.0.3"
   }
 }

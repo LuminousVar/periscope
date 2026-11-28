@@ -1,198 +1,123 @@
 import "@xterm/xterm/css/xterm.css";
 import "./style.css";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
-import { openpty } from "xterm-pty";
-import { fetchManifest, loadAll, type Manifest } from "./loader";
+import { WindowManager } from "./desktop/wm";
+import { mountBoot, mountDock, mountTopbar, toast } from "./desktop/shell";
+import { icons } from "./desktop/icons";
+import { createTerminal } from "./apps/terminal";
+import { createLab } from "./apps/lab";
+import { createAgent } from "./apps/agent";
+import { createSettings } from "./apps/settings";
+import { createSystem } from "./apps/system";
+import { prefs } from "./prefs";
+import { Vm } from "./vm";
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const statusEl = $("status");
-const progressEl = $("progress");
-const progressBar = $<HTMLProgressElement>("progress-bar");
-const progressText = $("progress-text");
-const buildEl = $("build");
-const relayInput = $<HTMLInputElement>("relay-url");
-
-function setStatus(text: string, kind: "info" | "ok" | "error" = "info") {
-  statusEl.textContent = text;
-  statusEl.dataset.kind = kind;
+// ---- cross-origin isolation --------------------------------------------------------------------
+// QEMU-Wasm needs SharedArrayBuffer, so the page must be cross-origin isolated (COOP + COEP).
+// Cloudflare Pages and web/serve.ts send those headers. Hosts that cannot (GitHub Pages) get them
+// from coi-sw.js, a service worker that adds them; it needs one reload to take control.
+async function ensureIsolation(): Promise<boolean> {
+  if (crossOriginIsolated) return true;
+  if (!("serviceWorker" in navigator) || !isSecureContext) return false;
+  let tried = false;
+  try {
+    tried = sessionStorage.getItem("ebpf-lab.coi-reload") === "1";
+  } catch {}
+  if (tried) return false;
+  try {
+    await navigator.serviceWorker.register("./coi-sw.js", { scope: "./" });
+    await navigator.serviceWorker.ready;
+    sessionStorage.setItem("ebpf-lab.coi-reload", "1");
+  } catch {
+    return false;
+  }
+  location.reload();
+  return new Promise(() => {}); // the reload takes over
 }
 
-function fail(msg: string): never {
-  setStatus(msg, "error");
-  throw new Error(msg);
-}
-
-// ---- query parameters -------------------------------------------------------------------------
-// ?net=delegate=wss://host/path  c2w-net over WebSocket (the only mode that can carry agent traffic)
-// ?selftest=1                    run guest-selftest on the console after boot (used by CI)
+const root = document.getElementById("desktop")!;
 const params = new URLSearchParams(location.search);
 const net = params.get("net") ?? "";
 const relayUrl = net.startsWith("delegate=") ? net.slice("delegate=".length) : "";
 const selftest = params.get("selftest") === "1";
+const relayHost = relayUrl ? (() => { try { return new URL(relayUrl).host; } catch { return relayUrl; } })() : "";
 
-try {
-  relayInput.value = relayUrl || localStorage.getItem("ebpf-lab-relay") || "";
-} catch {
-  relayInput.value = relayUrl;
-}
-$("relay-form").addEventListener("submit", (ev) => {
-  ev.preventDefault();
-  const v = relayInput.value.trim();
-  const q = new URLSearchParams(location.search);
-  if (v) {
-    if (!/^wss?:\/\//.test(v)) {
-      setStatus("Relay URL must start with wss:// (or ws:// for localhost)", "error");
-      return;
-    }
-    q.set("net", "delegate=" + v);
-  } else {
-    q.delete("net");
+const boot = mountBoot(root);
+
+async function main() {
+  if (!(await ensureIsolation())) {
+    boot.update({
+      phase: "error",
+      text: "This page is not cross-origin isolated, so QEMU-Wasm cannot start.",
+      detail: "Serve it with COOP/COEP headers (Cloudflare Pages via _headers, or bun run web/serve.ts), over https or localhost.",
+    });
+    return;
   }
   try {
-    if (v) localStorage.setItem("ebpf-lab-relay", v);
-    else localStorage.removeItem("ebpf-lab-relay");
+    sessionStorage.removeItem("ebpf-lab.coi-reload");
   } catch {}
-  location.search = q.toString();
-});
+  if (typeof DecompressionStream === "undefined" || !crypto?.subtle) {
+    boot.update({ phase: "error", text: "This browser lacks DecompressionStream or WebCrypto.", detail: "Use a current Chrome, Edge, or Firefox." });
+    return;
+  }
 
-// ---- environment checks -----------------------------------------------------------------------
-if (!crossOriginIsolated) {
-  fail("This page is not cross-origin isolated (COOP/COEP headers missing), so SharedArrayBuffer is off and QEMU cannot start.");
-}
-if (typeof DecompressionStream === "undefined" || !crypto?.subtle) {
-  fail("This browser lacks DecompressionStream or WebCrypto. Use a current Chrome, Edge, or Firefox over https or localhost.");
-}
+  const layer = document.createElement("div");
+  layer.className = "windows";
+  root.appendChild(layer);
+  const wm = new WindowManager(layer);
+  const topbar = mountTopbar(root, wm, relayHost);
 
-// ---- terminal ---------------------------------------------------------------------------------
-const term = new Terminal({
-  scrollback: 20000,
-  fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-  fontSize: 14,
-  convertEol: false,
-  theme: { background: "#0b0e14" },
-});
-const fit = new FitAddon();
-term.loadAddon(fit);
-term.open($("terminal"));
-fit.fit();
-const { master, slave } = openpty();
-term.loadAddon(master);
-
-// For the CI smoke test and for copy-out: the whole terminal buffer as text.
-(window as any).ebpfLab = {
-  term,
-  dump(): string {
-    const b = term.buffer.active;
-    const lines: string[] = [];
-    for (let i = 0; i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? "");
-    return lines.join("\n");
-  },
-};
-
-$("run-selftest").addEventListener("click", () => {
-  term.input("guest-selftest\r", true);
-  term.focus();
-});
-
-function randomHex(bytes: number): string {
-  const b = crypto.getRandomValues(new Uint8Array(bytes));
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-}
-
-function randomMac(): string {
-  // locally administered, unicast
-  const b = crypto.getRandomValues(new Uint8Array(5));
-  return ["02", ...Array.from(b, (x) => x.toString(16).padStart(2, "0"))].join(":");
-}
-
-function infoFile(): string {
-  // Read by /usr/local/libexec/c2w-handshake in the guest.
-  const lines = [
-    `t: ${Math.round(Date.now() / 1000)}`,
-    `r: ${randomHex(64)}`,
-    `h: ebpf-lab-${randomHex(3)}`,
-    `s: ${term.cols} ${term.rows}`,
-  ];
-  if (relayUrl) lines.push(`n: ${randomMac()}`);
-  if (selftest) lines.push("x: selftest");
-  return lines.join("\n") + "\n";
-}
-
-const mb = (n: number) => (n / 1048576).toFixed(0);
-
-async function boot() {
-  setStatus("Fetching manifest");
-  const manifest: Manifest = await fetchManifest();
-  buildEl.textContent = `build ${manifest.buildId} · ${manifest.source.kernel ?? ""} · ${manifest.source.commit?.slice(0, 7) ?? ""}`;
-
-  const totals = new Map<string, number>(manifest.files.map((f) => [f.name, f.chunks.reduce((n, c) => n + c.size, 0)]));
-  const all = [...totals.values()].reduce((a, b) => a + b, 0);
-  const done = new Map<string, number>();
-  progressEl.hidden = false;
-  setStatus("Downloading the VM (cached after the first visit)");
-  const files = await loadAll(manifest, (name, d) => {
-    done.set(name, d);
-    const sum = [...done.values()].reduce((a, b) => a + b, 0);
-    progressBar.value = sum / all;
-    progressText.textContent = `${name}: ${mb(d)}/${mb(totals.get(name)!)} MiB · total ${mb(sum)}/${mb(all)} MiB`;
+  const terminal = createTerminal(wm, Number(prefs.get("fontSize", "14")) || 14);
+  const vm = new Vm({ term: terminal.term, slave: terminal.slave, relayUrl, selftest });
+  terminal.onFit((cols, rows) => vm.setWinsize(cols, rows));
+  // The guest's prompt sets the window title (OSC 0) on every prompt; the first one means the
+  // shell is up. A selftest autorun prints before the first prompt, so its header counts too.
+  terminal.onTitle(() => vm.shellReady());
+  terminal.onLine((l) => {
+    if (l.startsWith("== guest-selftest")) vm.shellReady();
   });
-  progressEl.hidden = true;
 
-  const wasm = manifest.files.find((f) => f.name.endsWith(".wasm"));
-  if (!wasm) fail("manifest has no .wasm file");
+  const running = () => vm.status.phase === "running";
+  createLab(wm, terminal, running);
+  createAgent(wm);
+  createSettings(wm, terminal, relayUrl);
+  createSystem(wm, vm);
 
-  setStatus(relayUrl ? `Resuming the VM (network via ${relayUrl})` : "Resuming the VM (no network)");
-  const moduleUrl = new URL(manifest.base + manifest.module, location.href).href;
-  const Module: any = {
-    arguments: manifest.args,
-    wasmBinary: files.get(wasm.name)!.buffer,
-    mainScriptUrlOrBlob: moduleUrl,
-    pty: slave,
-    print: (s: string) => console.log("[qemu]", s),
-    printErr: (s: string) => console.warn("[qemu]", s),
-    preRun: [] as Array<(mod: any) => void>,
-  };
-  if (relayUrl) Module.websocket = { url: relayUrl };
+  mountDock(root, wm, [
+    { id: "terminal", label: "Terminal", icon: icons.terminal },
+    { id: "lab", label: "eBPF Lab", icon: icons.lab },
+    { id: "agent", label: "EDR Agent", icon: icons.agent },
+    { id: "settings", label: "Settings", icon: icons.settings },
+    { id: "system", label: "System", icon: icons.system },
+  ]);
 
-  Module.preRun.push((mod: any) => {
-    try {
-      mod.FS.mkdir("/pack");
-    } catch {}
-    for (const f of manifest.files) {
-      if (!f.dest) continue;
-      mod.FS.writeFile(f.dest, files.get(f.name)!, { canOwn: true });
+  let resumeNoted = false;
+  vm.addEventListener("status", () => {
+    topbar.setStatus(vm.status);
+    if (vm.status.phase === "resume" && !resumeNoted) {
+      resumeNoted = true;
+      terminal.term.write("\x1b[2m[ resuming the VM from its snapshot; the shell appears in a few seconds ]\x1b[0m\r\n");
     }
-    mod.FS.writeFile("/pack/info", infoFile());
+    boot.update(vm.status);
+    if (vm.status.phase === "resume" || vm.status.phase === "session" || vm.status.phase === "running") boot.dismiss();
+  });
+  vm.addEventListener("ready", () => {
+    terminal.fit();
+    terminal.term.focus();
   });
 
-  // xterm-pty and emscripten's TTY: poll() must see pty readability (same as c2w's example).
-  const readableCallbacks: any[] = [];
-  slave.onReadable(() => {
-    readableCallbacks.splice(0).forEach((cb) => cb());
-  });
-  Module.preRun.push((mod: any) => {
-    mod.TTY.stream_ops.poll = (_stream: unknown, _timeout: number, notifyCallback: any) => {
-      if (slave.readable) return 1;
-      if (notifyCallback != null) {
-        notifyCallback.registerCleanupFunc(() => {
-          const i = readableCallbacks.indexOf(notifyCallback);
-          if (i !== -1) readableCallbacks.splice(i, 1);
-        });
-        readableCallbacks.push(notifyCallback);
-      }
-      return 0;
-    };
-  });
+  // For the CI smoke test and for copy-out.
+  (window as any).ebpfLab = { term: terminal.term, vm, dump: () => terminal.dump() };
 
-  const { default: initEmscriptenModule } = await import(/* webpackIgnore: true */ moduleUrl);
-  await initEmscriptenModule(Module);
-  setStatus("VM running. Click the terminal to type.", "ok");
-  term.focus();
+  toast(
+    root,
+    `<strong>Every reload is a new machine.</strong> Fresh machine-id and hostname each time. If you install an EDR agent here, each reload registers a new host: lab tenant only.`,
+  );
+
+  window.addEventListener("resize", () => terminal.fit());
+  await vm.start();
 }
 
-window.addEventListener("resize", () => fit.fit());
-boot().catch((e) => {
+main().catch((e) => {
   console.error(e);
-  setStatus(`Boot failed: ${e?.message ?? e}`, "error");
+  boot.update({ phase: "error", text: `Boot failed: ${e?.message ?? e}` });
 });
