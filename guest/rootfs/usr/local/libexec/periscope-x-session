@@ -1,0 +1,14 @@
+#!/bin/bash
+# X session for the Display window: a plain backdrop, a window manager without title bars, and
+# NetSurf, restarted if it's closed. periscope-x.service starts this before the boot snapshot, so
+# it's all running by the time a browser session resumes.
+#
+# xhost admits root's X clients by user id. The usual auth cookie is tied to the hostname, which
+# changes on every resume, so clients started later (DISPLAY=:0 from the Terminal) would be refused.
+xhost +si:localuser:root > /dev/null
+xsetroot -solid '#14171c'
+matchbox-window-manager -use_titlebar no -use_cursor no &
+while :; do
+  netsurf-gtk file:///usr/local/share/periscope/start.html
+  sleep 1
+done

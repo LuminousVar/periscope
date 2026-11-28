@@ -60,6 +60,26 @@ RUN set -eux; \
     test -s "/boot/vmlinuz-${KVER}"; \
     test -x "/usr/lib/linux-tools/${KVER}/bpftool"
 
+# The Display window's graphical browser: X on the VESA framebuffer, a window manager and NetSurf.
+# Nothing here uses OpenGL (no GPU; NetSurf draws with Cairo), so Mesa's drivers and LLVM, which
+# the X server's packages pull in, are left out of the image: about 170 MB less to download.
+RUN set -eux; \
+    printf '%s\n' \
+      'path-exclude=/usr/lib/x86_64-linux-gnu/libLLVM*' \
+      'path-exclude=/usr/lib/x86_64-linux-gnu/libgallium*' \
+      'path-exclude=/usr/lib/x86_64-linux-gnu/dri/*' \
+      > /etc/dpkg/dpkg.cfg.d/90-periscope-no-gl; \
+    echo "APT::Snapshot \"${APT_SNAPSHOT}\";" > /etc/apt/apt.conf.d/50snapshot; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils \
+      matchbox-window-manager netsurf-gtk fonts-dejavu-core; \
+    rm -f /etc/apt/apt.conf.d/50snapshot; \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \
+    if ls /usr/lib/x86_64-linux-gnu/libLLVM* /usr/lib/x86_64-linux-gnu/libgallium* 2>/dev/null; then exit 1; fi; \
+    test -x /usr/bin/netsurf-gtk; \
+    test -x /usr/lib/xorg/Xorg
+
 # The lab's kernel requirements: fail the image build if the kernel lacks any of them.
 COPY kernel/required.config kernel/verify-config.sh /usr/local/share/ebpf-lab/kernel/
 RUN /usr/local/share/ebpf-lab/kernel/verify-config.sh \
@@ -73,10 +93,10 @@ COPY scripts/guest-selftest.sh /usr/local/bin/guest-selftest
 COPY guest/rootfs/ /
 
 RUN set -eux; \
-    chmod 0755 /usr/local/bin/guest-selftest /usr/local/libexec/c2w-*; \
+    chmod 0755 /usr/local/bin/guest-selftest /usr/local/libexec/c2w-* /usr/local/libexec/periscope-x-session; \
     systemctl set-default multi-user.target; \
     systemctl enable c2w-handshake.service c2w-console.service c2w-winsize.service \
-      systemd-networkd.service systemd-resolved.service getty@tty1.service; \
+      systemd-networkd.service systemd-resolved.service getty@tty1.service periscope-x.service; \
     systemctl mask \
       serial-getty@ttyS0.service console-getty.service \
       systemd-firstboot.service systemd-networkd-wait-online.service systemd-timesyncd.service \

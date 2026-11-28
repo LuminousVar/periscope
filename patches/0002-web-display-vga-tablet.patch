@@ -23,7 +23,7 @@ index f2c91da..c6e8ba1 100644
  
  FROM qemu-emscripten-dev-amd64 AS qemu-emscripten-pack-amd64
 diff --git a/config/qemu/args-x86_64-host.json.template b/config/qemu/args-x86_64-host.json.template
-index 2356328..d68fcd3 100644
+index 2356328..adc4f7f 100644
 --- a/config/qemu/args-x86_64-host.json.template
 +++ b/config/qemu/args-x86_64-host.json.template
 @@ -5,8 +5,9 @@
@@ -31,7 +31,7 @@ index 2356328..d68fcd3 100644
      "-drive", "if=virtio,format=raw,file=/pack/rootfs.bin",
      "-kernel", "/pack/bzImage",
 -    "-append", "console=ttyS0,115200n8 root=/dev/vda rw rootfstype=ext4 rootwait fsck.mode=skip acpi=off net.ifnames=0 biosdevname=0 lsm=landlock,lockdown,yama,integrity,apparmor,bpf random.trust_cpu=on systemd.show_status=error loglevel=${LOGLEVEL}",
-+    "-append", "console=ttyS0,115200n8 root=/dev/vda rw rootfstype=ext4 rootwait fsck.mode=skip acpi=off net.ifnames=0 biosdevname=0 lsm=landlock,lockdown,yama,integrity,apparmor,bpf random.trust_cpu=on systemd.show_status=error loglevel=${LOGLEVEL} vga=0x344",
++    "-append", "console=ttyS0,115200n8 root=/dev/vda rw rootfstype=ext4 rootwait fsck.mode=skip acpi=off net.ifnames=0 biosdevname=0 lsm=landlock,lockdown,yama,integrity,apparmor,bpf random.trust_cpu=on systemd.show_status=error loglevel=${LOGLEVEL} vga=0x344 consoleblank=0",
      "-object", "rng-builtin,id=rng0", "-device", "virtio-rng-pci,rng=rng0",
 +    "-vga", "std", "-device", "virtio-tablet-pci",
      "-virtfs", "local,path=${WASI0_PATH},mount_tag=wasi0,security_model=passthrough,id=wasi0",

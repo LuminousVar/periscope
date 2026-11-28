@@ -1,0 +1,14 @@
+[Unit]
+Description=Periscope display: X on vt7 with NetSurf
+After=systemd-user-sessions.service systemd-udevd.service getty@tty1.service
+
+[Service]
+Environment=HOME=/root
+# -nocursor: the page shows its own pointer over the screen, so X doesn't draw a second one.
+# -s 0 -dpms: never blank the screen.
+ExecStart=/usr/bin/xinit /usr/local/libexec/periscope-x-session -- /usr/bin/Xorg :0 vt7 -nolisten tcp -noreset -nocursor -s 0 -dpms
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -76,6 +76,18 @@ for _ in $(seq 1 120); do
 done
 pgrep -t tty1 -x bash > /dev/null && echo "tty1 shell ready" || echo "tty1 shell not up, continuing"
 
+# Same for NetSurf on vt7 (periscope-x.service): wait until it has started and stopped using the
+# CPU, so the snapshot holds a drawn browser window. Up to 5 minutes; native QEMU in CI is slow.
+ns_busy=1
+for _ in $(seq 1 150); do
+  ns_pid=$(pgrep -o -x netsurf-gtk) || { sleep 2; continue; }
+  read -r -a st < "/proc/$ns_pid/stat"; t1=$(( st[13] + st[14] ))
+  sleep 2
+  read -r -a st < "/proc/$ns_pid/stat" 2>/dev/null || continue; t2=$(( st[13] + st[14] ))
+  if (( t2 - t1 < 5 )); then ns_busy=0; break; fi
+done
+(( ns_busy == 0 )) && echo "netsurf idle" || echo "netsurf not idle, continuing"
+
 zero_free_ram
 prewarm
 
