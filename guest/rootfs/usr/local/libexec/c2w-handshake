@@ -66,6 +66,9 @@ prewarm() {
     | sort -u | xargs -r cat > /dev/null 2>&1
 }
 
+# DNS through systemd-resolved, set up before the snapshot so nothing has to start afterwards.
+ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+
 zero_free_ram
 prewarm
 
@@ -123,14 +126,9 @@ printf 'console released %(%FT%TZ)T\n' -1
 
 mac="${kv[n]:-}"
 if [[ "$mac" =~ ^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$ ]]; then
-  ip link set dev eth0 down
-  ip link set dev eth0 address "$mac"
-  ip link set dev eth0 up
-  mkdir -p /run/systemd/network
-  printf '[Match]\nName=eth0\n\n[Network]\nDHCP=ipv4\n' > /run/systemd/network/20-c2w-eth0.network
-  ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
-  systemctl restart systemd-networkd.service systemd-resolved.service || echo "network restart failed"
-  echo "network on eth0 ($mac)"
+  # systemd-networkd is already running (see /etc/systemd/network/20-eth0.network); bringing the
+  # link up with this session's MAC starts DHCP.
+  ip link set dev eth0 address "$mac" up && echo "eth0 up ($mac), DHCP from the relay"
 else
   echo "no network for this session"
 fi

@@ -11,7 +11,7 @@
 # Without the Cloudflare secrets that deploy is skipped with a warning; the dist artifact is still
 # uploaded, so the build can be run locally (README.md).
 #
-# Nothing here handles agent installers or tokens. They never enter the build (docs/GO_NO_GO.md).
+# Nothing here handles agent packages or enrollment tokens. They never enter the build.
 name: build
 
 on:
@@ -44,9 +44,12 @@ env:
   BUN_VERSION: "1.4.0"
   WRANGLER_VERSION: "4.162.0"
   # Shape of the browser VM. Changing any of these changes the snapshot (vm.state).
-  # Guest RAM + TCG cache must stay <= 1536 MiB: QEMU-Wasm breaks above a 2 GiB heap (GO_NO_GO.md B4).
+  # Guest RAM + TCG cache must stay <= 1536 MiB: QEMU-Wasm breaks above a 2 GiB heap
+  # (docs/ARCHITECTURE.md, Limits).
   VM_MEMORY_SIZE_MB: "1024"
-  VM_CORE_NUMS: "2"
+  # One vCPU: with two, a snapshot can catch the second CPU mid-syscall and QEMU-Wasm restores it
+  # into a kernel panic (docs/ARCHITECTURE.md, Limits).
+  VM_CORE_NUMS: "1"
   ROOTFS_FREE_MB: "1024"
   TB_SIZE: "256"
 

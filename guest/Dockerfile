@@ -52,7 +52,8 @@ RUN set -eux; \
       iproute2 iputils-ping ca-certificates curl procps psmisc less \
       "linux-image-${KVER}=${KPKG}" "linux-modules-${KVER}=${KPKG}" \
       "linux-tools-${KVER}=${KPKG}" "linux-tools-common=${KPKG}" \
-      bpftrace=0.20.2-1ubuntu4.3 libbpf-tools=0.29.1+ds-1ubuntu7; \
+      bpftrace=0.20.2-1ubuntu4.3 libbpf-tools=0.29.1+ds-1ubuntu7 \
+      w3m; \
     rm -f /etc/apt/apt.conf.d/50snapshot; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \
     test -s "/boot/config-${KVER}"; \

@@ -1,0 +1,19 @@
+# The guest's only network card. systemd-networkd is already running in the boot snapshot; the
+# link stays down (ActivationPolicy=manual) until c2w-handshake sets the session's MAC address and
+# brings it up, which starts DHCP from the relay right away. Restarting networkd after a resume
+# instead takes about a minute under emulation.
+[Match]
+Name=eth0
+
+[Link]
+ActivationPolicy=manual
+
+[Network]
+DHCP=ipv4
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+
+[DHCPv4]
+# Per-session MAC, not the DUID: the DUID comes from the machine-id networkd read before the
+# snapshot, so every tab on one relay would ask for the same lease.
+ClientIdentifier=mac
