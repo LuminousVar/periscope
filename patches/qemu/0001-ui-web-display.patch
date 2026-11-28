@@ -15,7 +15,7 @@ index 0ccb338..7610a59 100644
  endif
 diff --git a/ui/web-display.c b/ui/web-display.c
 new file mode 100644
-index 0000000..953bd70
+index 0000000..bfa5f28
 --- /dev/null
 +++ b/ui/web-display.c
 @@ -0,0 +1,228 @@
@@ -140,7 +140,6 @@ index 0000000..953bd70
 +    };
 +    uint32_t w = __atomic_load_n(&shared.in_w, __ATOMIC_ACQUIRE);
 +    uint32_t r = shared.in_r;
-+    bool sync = false;
 +
 +    while (r != w) {
 +        uint32_t *e = shared.ring[r % WD_RING];
@@ -157,13 +156,17 @@ index 0000000..953bd70
 +            if (wd_surface) {
 +                qemu_input_queue_abs(con, INPUT_AXIS_X, e[1], 0, surface_width(wd_surface));
 +                qemu_input_queue_abs(con, INPUT_AXIS_Y, e[2], 0, surface_height(wd_surface));
-+                sync = true;
++                qemu_input_event_sync();
 +            }
 +            break;
 +        case WD_BTN:
++            /*
++             * One input frame per event: a press and release that arrive within one refresh
++             * would otherwise share a frame, and the guest would only see the final state.
++             */
 +            if (e[1] < ARRAY_SIZE(buttons)) {
 +                qemu_input_queue_btn(con, buttons[e[1]], e[2] != 0);
-+                sync = true;
++                qemu_input_event_sync();
 +            }
 +            break;
 +        case WD_WHEEL:
@@ -172,16 +175,13 @@ index 0000000..953bd70
 +                qemu_input_queue_btn(con, b, true);
 +                qemu_input_event_sync();
 +                qemu_input_queue_btn(con, b, false);
-+                sync = true;
++                qemu_input_event_sync();
 +            }
 +            break;
 +        }
 +        r++;
 +    }
 +    __atomic_store_n(&shared.in_r, r, __ATOMIC_RELEASE);
-+    if (sync) {
-+        qemu_input_event_sync();
-+    }
 +}
 +
 +static void wd_refresh(DisplayChangeListener *dcl)
