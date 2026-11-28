@@ -5,7 +5,7 @@
 # Versions: VERSIONS.md. Packages come from one Ubuntu archive snapshot, so a rebuild gets the
 # same versions; the explicit =versions below make a drift fail loudly instead of silently.
 
-ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+ARG UBUNTU_IMAGE=docker.io/library/ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 ARG APT_SNAPSHOT=20261128T000000Z
 ARG KVER=6.8.0-151-generic
 ARG KPKG=6.8.0-151.151

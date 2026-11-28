@@ -50,4 +50,12 @@ done
 grep -q '^ARG GUEST_MODE=' "$c2w/Dockerfile"
 grep -q 'AS js-qemu-amd64-raw' "$c2w/Dockerfile"
 grep -q 'lsm=[^ "]*bpf' "$c2w/config/qemu/args-x86_64-host.json.template"
+
+# The guest image verifies its kernel against the lsm= the VM boots with; keep the two equal.
+tmpl_lsm="$(grep -o 'lsm=[^ "]*' "$c2w/config/qemu/args-x86_64-host.json.template")"
+guest_lsm="$(sed -n 's/^ARG KERNEL_CMDLINE_LSM=//p' "$root/guest/Dockerfile")"
+if [ "$tmpl_lsm" != "$guest_lsm" ]; then
+  echo "lsm mismatch: QEMU template has '$tmpl_lsm', guest/Dockerfile has '$guest_lsm'" >&2
+  exit 1
+fi
 echo "c2w patched OK"

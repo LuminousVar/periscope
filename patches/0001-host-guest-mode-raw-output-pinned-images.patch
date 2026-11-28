@@ -1,7 +1,7 @@
-From e6d9b2ba37fd47edcaa64c8b06951e69062b6b72 Mon Sep 17 00:00:00 2001
+From ea6e9fb40803d89e83f2f632199265e857b4525b Mon Sep 17 00:00:00 2001
 From: ebpf-wasm-sandbox <ebpf-wasm-sandbox@users.noreply.github.com>
-Date: Sat, 28 Nov 2026 16:14:12 +0700
-Subject: [PATCH] ebpf-wasm-sandbox: host guest mode, raw output, pinned base
+Date: Sat, 28 Nov 2026 16:39:05 +0700
+Subject: [PATCH] ebpf-wasm-sandbox: host guest mode, raw output, pinned base 
  images
 
 - GUEST_MODE=host (x86_64, QEMU only): boot the image as the VM's own OS.
@@ -29,7 +29,7 @@ apart from the digest pins and the npm replacement.
  create mode 100644 config/qemu/args-x86_64-host.json.template
 
 diff --git a/Dockerfile b/Dockerfile
-index 390abf4..8636737 100644
+index 390abf4..38b838d 100644
 --- a/Dockerfile
 +++ b/Dockerfile
 @@ -10,6 +10,29 @@ ARG EMSDK_VERSION_QEMU=4.0.10
@@ -37,10 +37,10 @@ index 390abf4..8636737 100644
  ARG RUNC_VERSION=v1.3.0
  
 +# ebpf-wasm-sandbox: base images pinned by digest (see VERSIONS.md in the parent repo).
-+ARG UBUNTU2204_IMAGE=ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
-+ARG GOLANG_IMAGE=golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
-+ARG GCC_IMAGE=gcc:14@sha256:6afe6f6b109bb84ff37dd4dc3ceee69cb617a2a99083cafff96d1efd62fb0b6d
-+ARG EMSDK_QEMU_IMAGE=emscripten/emsdk:4.0.10@sha256:90b757eb11fa9a0e3ce4d2d9f76d932a56018e4accc37b5a28b2783751e60eb7
++ARG UBUNTU2204_IMAGE=docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
++ARG GOLANG_IMAGE=docker.io/library/golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
++ARG GCC_IMAGE=docker.io/library/gcc:14@sha256:6afe6f6b109bb84ff37dd4dc3ceee69cb617a2a99083cafff96d1efd62fb0b6d
++ARG EMSDK_QEMU_IMAGE=docker.io/emscripten/emsdk:4.0.10@sha256:90b757eb11fa9a0e3ce4d2d9f76d932a56018e4accc37b5a28b2783751e60eb7
 +# ebpf-wasm-sandbox: emscripten-pty.js is taken from this exact npm tarball (no npm client).
 +ARG XTERM_PTY_VERSION=0.10.1
 +ARG XTERM_PTY_TGZ_SHA256=ca1c31fd4c9ab1506c0e6619ee358d4260775b7045f10a5631b36f0ba9a8434a
