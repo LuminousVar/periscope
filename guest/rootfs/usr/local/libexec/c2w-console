@@ -1,26 +1,14 @@
 #!/bin/bash
-# The browser terminal on ttyS0: wait until c2w-handshake has applied the session, run the
-# optional autorun, then an interactive root shell.
+# The browser terminal on ttyS0: an interactive root shell, started at boot so that it is already
+# running in the build-time snapshot. After a resume, QEMU's translation cache is empty and
+# starting a process (exec, dynamic linking, bash's own startup) takes many seconds; this way only
+# the rest of /etc/ebpf-lab/bashrc and the first prompt are left. The rc file waits for
+# c2w-handshake before it prints anything, then reads this session's hostname and environment.
 #
 # No getty or login(1): a PAM login session (pam_systemd, logind, motd scripts) costs many
-# seconds under emulation, and this console is root-only anyway. The shell reads
-# /etc/ebpf-lab/bashrc instead of the usual profile chain, because that chain starts several
-# helper processes (dircolors, lesspipe, locale checks) and each one is slow right after the
-# snapshot resumes. `bash -l` still gives the stock Ubuntu setup.
-ready=/run/c2w/ready
-fifo=/run/c2w/ready.fifo
+# seconds under emulation, and this console is root-only anyway. `bash -l` gives the stock
+# Ubuntu profile.
 [ -d /run/c2w ] || mkdir -p /run/c2w
-[ -p "$fifo" ] || mkfifo -m 0600 "$fifo" 2>/dev/null || true
-# At build time this read blocks until the snapshot; in the browser, until the handshake is done.
-[ -e "$ready" ] || read -r _ < "$fifo"
-
-if [ -f /run/c2w/autorun ]; then
-  read -r what < /run/c2w/autorun
-  rm -f /run/c2w/autorun
-  case "$what" in
-    selftest) /usr/local/bin/guest-selftest || true ;;
-  esac
-fi
-
+[ -p /run/c2w/ready.fifo ] || mkfifo -m 0600 /run/c2w/ready.fifo 2>/dev/null || true
 cd /root 2>/dev/null || cd /
 exec /bin/bash --rcfile /etc/ebpf-lab/bashrc -i

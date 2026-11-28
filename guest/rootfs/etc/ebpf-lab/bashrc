@@ -1,6 +1,14 @@
-# Interactive setup for the browser console. Builtins only: every new process is slow right after
-# the snapshot resumes, so nothing here starts one. LS_COLORS comes from `dircolors -b`, run when
-# the image was built. `bash -l` gives the stock Ubuntu profile if you want it.
+# Interactive setup for the browser console (c2w-console). Builtins only: every new process is
+# slow right after the snapshot resumes, so nothing here starts one (LS_COLORS comes from
+# `dircolors -b`, run when the image was built). `bash -l` gives the stock Ubuntu profile.
+
+# This shell starts at boot and is part of the build-time snapshot. Wait here until
+# c2w-handshake has applied the browser session: at build time this blocks until the snapshot
+# is taken, in the browser it returns once the page's settings are in place.
+[ -e /run/c2w/ready ] || read -r _ < /run/c2w/ready.fifo
+
+# bash read the hostname when it started, before the snapshot; take this session's.
+read -r HOSTNAME < /etc/hostname 2>/dev/null
 
 # /etc/environment (KEY=VALUE lines; the page may add some, e.g. a proxy)
 if [ -r /etc/environment ]; then
@@ -22,7 +30,8 @@ alias ll='ls -alF'
 alias la='ls -A'
 alias grep='grep --color=auto'
 
-PS1='\[\e[1;32m\]\u@\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
+# ${HOSTNAME} rather than \h: \h is bash's own copy from before the snapshot.
+PS1='\[\e[1;32m\]\u@${HOSTNAME%%.*}\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
 # Window title "user@host: dir" (OSC 0). The page shows it on the Terminal window, and the first
 # one tells the page that the shell is ready.
 PROMPT_COMMAND='printf "\033]0;%s@%s: %s\007" "${USER:-root}" "${HOSTNAME%%.*}" "${PWD/#$HOME/\~}"'
@@ -31,4 +40,15 @@ if [ -z "${EBPF_LAB_BANNER_SHOWN:-}" ] && [ -r /etc/ebpf-lab/banner ]; then
   export EBPF_LAB_BANNER_SHOWN=1
   while IFS= read -r __l || [ -n "$__l" ]; do printf '%s\n' "$__l"; done < /etc/ebpf-lab/banner
   unset __l
+fi
+
+# One-shot autorun requested by the page (?selftest=1, used by the CI smoke test). The marker
+# keeps a restarted console from running it again.
+if [ -f /run/c2w/autorun ] && [ ! -e /run/c2w/autorun.done ]; then
+  : > /run/c2w/autorun.done
+  read -r __what < /run/c2w/autorun
+  case "$__what" in
+    selftest) /usr/local/bin/guest-selftest ;;
+  esac
+  unset __what
 fi
