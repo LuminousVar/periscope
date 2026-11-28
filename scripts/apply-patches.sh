@@ -35,10 +35,10 @@ fi
 
 for p in "${patches[@]}"; do
   name="$(basename "$p")"
-  if git -C "$c2w" apply --check --reverse "$p" 2>/dev/null; then
+  if git -C "$c2w" apply --whitespace=nowarn --check --reverse "$p" 2>/dev/null; then
     echo "already applied: $name"
-  elif git -C "$c2w" apply --check "$p"; then
-    git -C "$c2w" apply "$p"
+  elif git -C "$c2w" apply --whitespace=nowarn --check "$p"; then
+    git -C "$c2w" apply --whitespace=nowarn "$p"
     echo "applied: $name"
   else
     echo "does not apply: $name" >&2

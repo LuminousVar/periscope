@@ -2,7 +2,8 @@
 // for guest-selftest's summary line on the terminal.
 //   bun run web/smoke.ts [--dir dist] [--timeout-min 50] [--out smoke-report]
 // Exit codes: 0 selftest finished with no FAIL, 1 selftest finished with FAILs,
-//             2 no shell or no summary before the timeout, 3 page error before boot.
+//             2 no summary before the timeout, 3 page error (boot failed, or a crashed
+//             QEMU thread followed by 3 minutes of terminal silence).
 import { chromium } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -33,15 +34,27 @@ let code = 2;
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
+  let pageErrors = 0;
   page.on("console", (m) => consoleLog.push(`[${elapsed()}] ${m.type()}: ${m.text()}`));
-  page.on("pageerror", (e) => consoleLog.push(`[${elapsed()}] pageerror: ${e.message}`));
+  page.on("pageerror", (e) => {
+    pageErrors++;
+    consoleLog.push(`[${elapsed()}] pageerror: ${e.stack ?? e.message}`);
+    console.log(`[${elapsed()}] pageerror: ${e.message}`);
+  });
   await page.goto(`http://127.0.0.1:${port}/?selftest=1`);
 
   const deadline = t0 + timeoutMin * 60_000;
   let printed = 0;
   let text = "";
+  let lastChange = Date.now();
   while (Date.now() < deadline) {
     await Bun.sleep(5000);
+    // A crashed QEMU thread leaves the page up but the guest silent; do not wait out the timeout.
+    if (pageErrors > 0 && Date.now() - lastChange > 180_000) {
+      console.log(`[${elapsed()}] page error and no terminal output for 3 minutes; giving up`);
+      code = 3;
+      break;
+    }
     const status = await page.locator("#status").textContent();
     if (status?.startsWith("Boot failed") || status?.includes("not cross-origin isolated")) {
       console.log(`[${elapsed()}] page: ${status}`);
@@ -51,6 +64,7 @@ try {
     text = await page.evaluate(() => (window as any).ebpfLab?.dump() ?? "");
     const lines = text.split("\n").filter((l) => l.trim() !== "");
     for (const l of lines.slice(printed)) console.log(`[${elapsed()}] | ${l}`);
+    if (lines.length > printed) lastChange = Date.now();
     printed = Math.max(printed, lines.length);
     if (!marks.vmRunning && status?.startsWith("VM running")) marks.vmRunning = elapsed();
     if (!marks.firstOutput && lines.length > 0) marks.firstOutput = elapsed();
