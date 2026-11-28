@@ -3,6 +3,7 @@
 // printed its first prompt title), "exit" (QEMU stopped).
 import type { Terminal } from "@xterm/xterm";
 import { fetchManifest, loadAll, type LoadStats, type Manifest } from "./loader";
+import { HOST_PREFIX } from "./brand";
 
 export type Phase = "init" | "manifest" | "download" | "resume" | "session" | "running" | "error";
 export type Status = { phase: Phase; text: string; progress?: number; detail?: string };
@@ -30,7 +31,7 @@ const mib = (n: number) => (n / 1048576).toFixed(0);
 export class Vm extends EventTarget {
   status: Status = { phase: "init", text: "Starting" };
   manifest?: Manifest;
-  hostname = `ebpf-lab-${randomHex(3)}`;
+  hostname = `${HOST_PREFIX}-${randomHex(3)}`;
   stats: LoadStats = { fromNetwork: 0, fromCache: 0 };
   // Milliseconds since navigation start for each step.
   timings: Record<string, number> = {};

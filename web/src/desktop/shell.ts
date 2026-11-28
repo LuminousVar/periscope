@@ -2,6 +2,7 @@
 import type { WindowManager } from "./wm";
 import type { Status } from "../vm";
 import { icons } from "./icons";
+import { BRAND, OS_NAME } from "../brand";
 
 export type DockApp = { id: string; label: string; icon: string };
 
@@ -11,7 +12,7 @@ export function mountTopbar(root: HTMLElement, wm: WindowManager, net: string) {
   const bar = document.createElement("div");
   bar.className = "topbar";
   bar.innerHTML = `
-    <span class="tb-brand">eBPF Lab</span>
+    <span class="tb-brand">${BRAND}</span>
     <span class="tb-app"></span>
     <span class="tb-spacer"></span>
     <span class="tb-item tb-vm" title="VM state"><span class="dot"></span><span class="tb-vm-text">Starting</span></span>
@@ -71,8 +72,8 @@ export function mountBoot(root: HTMLElement) {
   el.className = "boot";
   el.innerHTML = `
     <div class="boot-card" role="status" aria-live="polite">
-      <div class="boot-title">eBPF Lab VM</div>
-      <div class="boot-sub">x86_64 Ubuntu 24.04 · stock kernel · emulated in your browser</div>
+      <div class="boot-title">${BRAND}</div>
+      <div class="boot-sub">${OS_NAME} · x86_64 · emulated in your browser</div>
       <div class="boot-bar"><div class="boot-fill"></div></div>
       <div class="boot-text">Starting</div>
       <div class="boot-detail muted small"></div>

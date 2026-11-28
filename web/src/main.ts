@@ -4,11 +4,14 @@ import { WindowManager } from "./desktop/wm";
 import { mountBoot, mountDock, mountTopbar, toast } from "./desktop/shell";
 import { icons } from "./desktop/icons";
 import { createTerminal } from "./apps/terminal";
-import { createLab } from "./apps/lab";
+import { createProbes } from "./apps/probes";
 import { createAgent } from "./apps/agent";
+import { createDocs } from "./apps/docs";
 import { createSettings } from "./apps/settings";
 import { createSystem } from "./apps/system";
+import { applyWallpaper, currentWallpaper } from "./wallpapers";
 import { prefs } from "./prefs";
+import { BRAND } from "./brand";
 import { Vm } from "./vm";
 
 // ---- cross-origin isolation --------------------------------------------------------------------
@@ -35,6 +38,7 @@ async function ensureIsolation(): Promise<boolean> {
 }
 
 const root = document.getElementById("desktop")!;
+applyWallpaper(root, currentWallpaper());
 const params = new URLSearchParams(location.search);
 const net = params.get("net") ?? "";
 const relayUrl = net.startsWith("delegate=") ? net.slice("delegate=".length) : "";
@@ -47,7 +51,7 @@ async function main() {
   if (!(await ensureIsolation())) {
     boot.update({
       phase: "error",
-      text: "This page is not cross-origin isolated, so QEMU-Wasm cannot start.",
+      text: "This page is not cross-origin isolated, so the emulator cannot start.",
       detail: "Serve it with COOP/COEP headers (Cloudflare Pages via _headers, or bun run web/serve.ts), over https or localhost.",
     });
     return;
@@ -77,15 +81,17 @@ async function main() {
   });
 
   const running = () => vm.status.phase === "running";
-  createLab(wm, terminal, running);
-  createAgent(wm);
-  createSettings(wm, terminal, relayUrl);
-  createSystem(wm, vm);
+  createProbes(wm, terminal, running);
+  const docs = createDocs(wm);
+  const settings = createSettings(wm, terminal, root, relayUrl);
+  createAgent(wm, { openSettings: (s) => settings.open(s), openDoc: (slug, anchor) => docs.open(slug, anchor) }, relayHost);
+  createSystem(wm, vm, relayHost);
 
   mountDock(root, wm, [
     { id: "terminal", label: "Terminal", icon: icons.terminal },
-    { id: "lab", label: "eBPF Lab", icon: icons.lab },
+    { id: "probes", label: "Probes", icon: icons.probes },
     { id: "agent", label: "EDR Agent", icon: icons.agent },
+    { id: "docs", label: "Documentation", icon: icons.docs },
     { id: "settings", label: "Settings", icon: icons.settings },
     { id: "system", label: "System", icon: icons.system },
   ]);
@@ -95,7 +101,7 @@ async function main() {
     topbar.setStatus(vm.status);
     if (vm.status.phase === "resume" && !resumeNoted) {
       resumeNoted = true;
-      terminal.term.write("\x1b[2m[ resuming the VM from its snapshot; the shell appears in a few seconds ]\x1b[0m\r\n");
+      terminal.term.write("\x1b[2mResuming the machine from its snapshot…\x1b[0m\r\n");
     }
     boot.update(vm.status);
     if (vm.status.phase === "resume" || vm.status.phase === "session" || vm.status.phase === "running") boot.dismiss();
@@ -108,16 +114,14 @@ async function main() {
   // For the CI smoke test and for copy-out.
   (window as any).ebpfLab = { term: terminal.term, vm, dump: () => terminal.dump() };
 
-  toast(
-    root,
-    `<strong>Every reload is a new machine.</strong> Fresh machine-id and hostname each time. If you install an EDR agent here, each reload registers a new host: lab tenant only.`,
-  );
+  toast(root, `<strong>Each reload starts a new machine.</strong> New hostname and machine-id every time, so an agent installed here shows up as a new host in your console.`);
 
   window.addEventListener("resize", () => terminal.fit());
+  document.title = `${BRAND} · Ubuntu 24.04 in your browser`;
   await vm.start();
 }
 
 main().catch((e) => {
   console.error(e);
-  boot.update({ phase: "error", text: `Boot failed: ${e?.message ?? e}` });
+  boot.update({ phase: "error", text: `Could not start: ${e?.message ?? e}` });
 });

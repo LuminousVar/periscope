@@ -62,11 +62,12 @@ scripts/build-local.sh
 bun run web/serve.ts
 ```
 
-Open http://127.0.0.1:8080/ in Chrome, Edge or Firefox. The page is a small desktop: a top bar with
-the VM state, a dock, and windows for the Terminal (the guest's console), eBPF Lab (runs
-`guest-selftest` and shows the results), EDR Agent (the seat-hygiene warning; the install itself is
-Phase 3), Settings (relay, font size, cached VM), and System (build, VM shape, boot timings). Or download the `dist` artifact from a
-workflow run, unzip it, and serve it with `bun run web/serve.ts --dir <unzipped dir>`.
+Open http://127.0.0.1:8080/ in Chrome, Edge or Firefox. The page is a small desktop called
+Periscope: a top bar with the machine's state, a dock, and windows for the Terminal (the guest's
+console), Probes (runs `guest-selftest` and shows each check), EDR Agent (the planned install and the
+seat-hygiene warning), Documentation (these docs, rendered), Settings (wallpaper, relay, terminal,
+storage), and System (machine facts, startup timeline, copyable summary). Guest hostnames are
+`periscope-` plus six hex digits.
 
 URL parameters:
 
