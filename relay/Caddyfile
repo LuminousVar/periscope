@@ -1,0 +1,16 @@
+# TLS and the access check in front of c2w-net. A request needs ?token=<RELAY_TOKEN>; anything
+# else gets 403. Caddy gets a certificate for RELAY_DOMAIN on its own (ports 80 and 443 must reach
+# this machine). The admin API is off: nothing should be able to reconfigure Caddy over HTTP.
+{
+	admin off
+}
+
+{$RELAY_DOMAIN} {
+	@token query token={$RELAY_TOKEN}
+	handle @token {
+		reverse_proxy relay-c2w-net:8888
+	}
+	handle {
+		respond "forbidden" 403
+	}
+}

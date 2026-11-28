@@ -1,0 +1,18 @@
+# The network relay: c2w-net (from the pinned c2w submodule) behind an egress policy.
+# Build from the repository root:
+#   podman build -t periscope-relay --build-context c2w=c2w -f relay/Containerfile relay
+ARG GOLANG_IMAGE=docker.io/library/golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+ARG ALPINE_IMAGE=docker.io/library/alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+
+FROM ${GOLANG_IMAGE} AS build
+COPY --from=c2w . /src
+WORKDIR /src
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -tags "osusergo netgo static_build" -o /out/c2w-net ./cmd/c2w-net
+
+FROM ${ALPINE_IMAGE}
+RUN apk add --no-cache nftables su-exec
+COPY --from=build /out/c2w-net /usr/local/bin/c2w-net
+COPY entrypoint.sh /usr/local/bin/relay-entrypoint
+RUN chmod 0755 /usr/local/bin/relay-entrypoint
+EXPOSE 8888
+ENTRYPOINT ["/usr/local/bin/relay-entrypoint"]
