@@ -60,3 +60,24 @@ contains every option in AGENT_REQUIREMENTS section 4.
 | bpftool | neither release packages it standalone. With D1=A, `linux-tools-<kernel>-generic` matches the booted kernel. With D1=B, we build it from pinned upstream source | same |
 
 Pick 22.04 instead if the SentinelOne portal shows your agent version does not support 24.04.
+
+## Decisions taken (2026-11-28)
+
+| Decision | Choice | Notes |
+|---|---|---|
+| D1 kernel | **A, stock Ubuntu kernel** `6.8.0-151-generic` | You proposed pithings/unkernel instead. It was evaluated and rejected for this goal: no kprobes, ftrace, perf events, BPF JIT, or aarch64-only user space ([UNKERNEL.md](UNKERNEL.md)) |
+| D2 release | **Ubuntu 24.04** | Switch `guest/Dockerfile` to 22.04 if the SentinelOne portal requires it |
+| B3 guest model | **host mode** patch in c2w (`GUEST_MODE=host`) | systemd is PID 1, the stock kernel boots from an ext4 `/dev/vda`, no runc |
+| B6 CPU | `-cpu max` | TCG reports `QEMU TCG CPU version 2.5+` with `sse4_2 popcnt avx avx2 aes` |
+| B4 memory | 1536 MiB guest RAM, 2 vCPUs, 384 MiB TCG cache, 1 GiB free on the root disk | CI `env:` in build.yml |
+
+Local evidence (native QEMU 11.1 on the build host, same kernel command line and devices as the
+browser, 2026-11-28):
+
+| Check | KVM | TCG (`-cpu max`) |
+|---|---|---|
+| boot to the snapshot marker | about 10 s | 16 s |
+| snapshot size (`vm.state`, 1536 MiB RAM, free pages zeroed first) | n/a | 174 MB |
+| restore, then guest-selftest | 13/13 PASS | 13/13 PASS, 12 s from restore to the summary line |
+
+The browser (QEMU-Wasm) is slower than native TCG. CI measures it in the smoke test.

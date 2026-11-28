@@ -185,10 +185,48 @@ authentication and a default-deny egress allowlist in front of or inside `c2w-ne
   `Cross-Origin-Embedder-Policy: require-corp` (`examples/emscripten/xterm-pty.conf`), because
   pthreads need `SharedArrayBuffer`.
 
-## 7. Getting files into the guest at runtime (preview of Phase 3)
+## 7. What this repo builds (Phase 1 and 2)
+
+```
+guest/Dockerfile ──docker build──> guest image (Ubuntu 24.04, stock kernel, systemd, BPF tools)
+        │
+        ▼  c2w --to-js --build-arg GUEST_MODE=host --build-arg LOAD_MODE=raw   (patched c2w)
+  bundle-dev            unpack the image layers
+  rootfs-amd64-host-dev /boot/vmlinuz-* -> bzImage, rootfs -> ext4 rootfs.bin (+ROOTFS_FREE_MB)
+  qemu-x86_64-pack      native QEMU boots it once until c2w-handshake prints "==========",
+                        migrates to vm.state, quits
+  qemu-emscripten-*     QEMU-Wasm (out.js + qemu-system-x86_64.wasm), args.json
+        │
+        ▼  bun run web/build.ts
+  dist/index.html, assets/*        the page (xterm.js + xterm-pty)
+  dist/manifest.json               QEMU args + every file: size, encoding, chunk list with SHA-256
+  dist/vm/<buildId>/*.part         chunks under 25 MiB (big files gzipped first)
+  dist/vm/<buildId>/out.js         QEMU's emscripten ES module
+  dist/_headers                    COOP/COEP for Cloudflare Pages
+```
+
+In the browser:
+
+1. The page fetches `manifest.json`. It then fetches every chunk, from Cache Storage if a previous
+   visit kept it, and checks each chunk's SHA-256. gzip files are inflated with
+   `DecompressionStream` straight into one buffer per file. All-zero runs are not copied, so the
+   free space of the disk image never takes real memory.
+2. It writes the files into QEMU's emscripten FS under `/pack` and writes `/pack/info` for this
+   session: clock, 64 random bytes, a random hostname, the terminal size, and a MAC address if a
+   relay is set.
+3. QEMU starts with `-incoming file:/pack/vm.state` and resumes the snapshot inside
+   `c2w-handshake`'s wait loop. The guest mounts 9p `wasi1`, reads `info`, sets the clock, credits
+   and reseeds the kernel RNG, regenerates `/etc/machine-id`, sets the hostname, brings up `eth0`
+   with DHCP if there is a MAC, mounts the page's FS read-only at `/mnt/host`, and starts a root
+   autologin console on `ttyS0`.
+
+Every session starts from the same snapshot, so the per-session RNG reseed and machine-id matter:
+without them every tab would share kernel RNG state and identity.
+
+## 8. Getting files into the guest at runtime (preview of Phase 3)
 
 The `wasi0` virtfs exports the **whole emscripten FS root** to the guest over virtio-9p. The page
 can `FS.writeFile()` into MEMFS before or after boot, and the guest reads the file through
-`/mnt/wasi0/...`. No rebuild and no network are needed. This is the planned path for the operator's
+`/mnt/host/...` (host mode mounts it read-only there). No rebuild and no network are needed. This is the planned path for the operator's
 agent package and token: the bytes come from a local file picker, live in tab memory only, and go
 into a tmpfs inside the guest. They never touch the build or the deployed site.
