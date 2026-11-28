@@ -11,7 +11,7 @@ The question it answers: can a licensed SentinelOne Linux agent or CrowdStrike F
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Research: c2w internals, vendor requirements, go/no-go | done, waiting for review |
+| 0 | Research: c2w internals, vendor requirements, go/no-go | done, waiting for review (D1, D2 in GO_NO_GO) |
 | 1 | Baseline browser VM with eBPF kernel and guest selftest | not started |
 | 2 | GitHub Actions build, chunked output, Cloudflare Pages deploy | not started |
 | 3 | Runtime-only agent injection, self-hosted relay | not started |
