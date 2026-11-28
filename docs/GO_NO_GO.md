@@ -109,5 +109,17 @@ Timings for run 5, from page load:
 | bpftrace execve one-liner (LLVM compile + attach + event) | 71 s | 4 s |
 | kernel-config check (bash + grep heavy) | 160 s | 4 s |
 
+Time to shell, same browser setup, as the console path was trimmed (2026-11-28):
+
+| Console path | Shell ready after page load | Typing round trip |
+|---|---|---|
+| agetty + login + PAM + motd | about 50 s | 63 to 122 ms |
+| root bash, no login | about 29 s | 54 to 62 ms |
+| one c2w-session process on resume, lean rc | about 17 s | |
+| shell started before the snapshot (shipped) | about 12 s | 29 to 66 ms; smoke median 107 ms during load |
+
+The reason each step helps: after a resume QEMU's translation cache is empty, so every new guest
+process pays to translate its code again.
+
 So user-space work runs roughly 20 to 60 times slower than native TCG. Short kernel paths (BPF
 load and attach) stay within a few seconds.

@@ -78,10 +78,11 @@ URL parameters:
 Without a relay the VM has no network. The page needs COOP/COEP headers (`_headers`, `web/serve.ts`),
 WebCrypto (https or localhost), and a desktop-class amount of memory.
 
-What to expect (measured locally, headless Chromium): a 255 MiB first download (cached afterwards),
-the VM resumes about 5 s after the files are in, the shell appears at about 35 s, and the full
-selftest takes about 5 minutes. The guest has 2 vCPUs and 1 GiB of RAM; QEMU-Wasm cannot go much
-higher yet (docs/GO_NO_GO.md, B4).
+What to expect (measured locally, headless Chromium): a 257 MiB first download (cached afterwards in
+Cache Storage), QEMU resumes about 3 s after the files are in, and the shell is ready about 12 s
+after page load. Typing round trips (key, guest echo, rendered) take 30 to 110 ms. Heavier work is
+slow: the full selftest takes about 4 minutes, a bpftrace one-liner about a minute to start. The
+guest has 2 vCPUs and 1 GiB of RAM; QEMU-Wasm cannot go much higher yet (docs/GO_NO_GO.md, B4).
 
 ## Layout
 
