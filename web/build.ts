@@ -54,12 +54,11 @@ cpSync(join(import.meta.dir, "public"), dist, { recursive: true });
 // Each Markdown file becomes an HTML fragment in dist/docs/, plus docs/index.json for the list.
 // Links between these files become "#doc:<slug>" so the window can follow them.
 const DOCS = [
-  { slug: "guide", file: "docs/USING.md", title: "Using Periscope", summary: "The desktop, the terminal, what runs where" },
-  { slug: "overview", file: "README.md", title: "Project overview", summary: "Status, deploying, running locally" },
-  { slug: "architecture", file: "docs/ARCHITECTURE.md", title: "Architecture", summary: "How c2w builds and runs the guest" },
-  { slug: "agent-requirements", file: "docs/AGENT_REQUIREMENTS.md", title: "Agent requirements", summary: "What the vendors publish, what they do not" },
-  { slug: "go-no-go", file: "docs/GO_NO_GO.md", title: "Feasibility", summary: "Blockers, decisions, measurements" },
-  { slug: "unkernel", file: "docs/UNKERNEL.md", title: "Why not unkernel", summary: "The evaluation behind the kernel choice" },
+  { slug: "guide", file: "docs/USING.md", title: "Using Periscope", summary: "Terminal, browser, probes, settings, limits" },
+  { slug: "relay", file: "docs/RELAY.md", title: "Connecting to the internet", summary: "Run the relay on your own server" },
+  { slug: "overview", file: "README.md", title: "Project overview", summary: "Deploying, running locally, layout" },
+  { slug: "architecture", file: "docs/ARCHITECTURE.md", title: "Architecture", summary: "Image, snapshot, page, resume, limits" },
+  { slug: "unkernel", file: "docs/UNKERNEL.md", title: "Why not unkernel", summary: "The kernel choice, explained" },
   { slug: "versions", file: "VERSIONS.md", title: "Pinned versions", summary: "Every upstream input and its pin" },
   { slug: "credits", file: "docs/CREDITS.md", title: "Credits", summary: "Wallpapers and third-party software" },
 ];

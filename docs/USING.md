@@ -1,83 +1,97 @@
 # Using Periscope
 
-Periscope is an x86_64 machine running Ubuntu 24.04 LTS with its stock kernel, emulated inside
-this browser tab by QEMU compiled to WebAssembly. Nothing runs on a server: the page downloads the
-machine once (about 257 MiB, kept in the browser's cache afterwards) and resumes it from a snapshot.
+Periscope is a real x86_64 machine running Ubuntu 24.04 LTS with its stock kernel. It runs inside
+this tab: QEMU, compiled to WebAssembly, emulates the CPU and devices. No server runs your session.
+The page downloads the machine once (about 260 MiB) and keeps it in the browser's cache.
 
-## What happens when the page loads
+## Starting up
 
-1. The page fetches the machine's files in chunks and checks each one against its SHA-256.
-2. QEMU starts and resumes a snapshot taken when the image was built, so the kernel and systemd do
-   not boot again.
-3. The guest gets this session's settings: the clock, fresh randomness for its kernel RNG, a new
-   machine-id and a new hostname (`periscope-` plus six hex digits).
-4. The terminal shows a root shell, usually about 12 seconds after the page started loading.
+The page checks every downloaded piece against a SHA-256 hash, then QEMU resumes a snapshot taken
+when the image was built. The kernel and systemd don't boot again; the guest only applies this
+session's settings: the clock, fresh randomness for the kernel's random number generator, a new
+machine-id, and a hostname of the form `periscope-3f9a2c`. A root shell appears about 14 seconds
+after the page started loading.
 
-Every reload repeats this from the same snapshot, so every reload is a new machine. Nothing you do
-in the guest survives a reload.
+Each reload starts again from the same snapshot, which makes it a new machine. Anything you changed
+in the guest is gone.
 
-## The terminal
+## Terminal
 
-The Terminal window is the guest's serial console, logged in as root. Resize the window and the
-guest follows: `less`, `top` and editors redraw at the new size.
+The Terminal is the machine's serial console, logged in as root. When you resize the window the
+guest gets the new size, and full-screen programs such as `less` or `top` redraw.
 
-The shell starts with a short setup file instead of Ubuntu's full login profile, because every extra
-process at startup costs seconds under emulation. Run `bash -l` for the stock profile.
+Typing feels normal: a keystroke comes back in about a tenth of a second. Programs that do real work
+are another matter. Every instruction is translated to WebAssembly first, so expect things to run
+20 to 60 times slower than on a regular machine. `bpftrace` takes about a minute to attach its first
+probe.
 
-Expect a fast prompt and slow programs. A keystroke comes back in about a tenth of a second or less, but
-anything that does real work runs tens of times slower than on hardware: `bpftrace` needs about a
-minute to compile and attach its first probe.
+The shell reads a short setup file instead of Ubuntu's login profile, because each extra process at
+startup costs seconds here. Run `bash -l` if you want the full profile.
+
+## Browser
+
+The Browser window opens pages in `w3m`, a text-mode browser, in the Terminal. Type an address or
+pick a shortcut; the shortcuts are sites that read well as text, such as DuckDuckGo Lite and
+Wikipedia's mobile pages. In w3m, `U` opens another address, Tab moves between links, Enter follows
+one, `B` goes back and `q` then `y` quits.
+
+There's no graphical browser, on purpose. The machine has no display, only the serial console, and
+a graphical browser would need more than the guest's 1 GiB of memory and minutes of startup under
+emulation.
+
+Browsing needs a relay, described next.
+
+## Connecting to the internet
+
+A browser tab can't open raw network connections, so the guest is offline until you give it a relay:
+a small service you run on a server you control, which carries the guest's traffic over a WebSocket.
+[Setting up the relay](RELAY.md) takes a few minutes on a Linux server with Podman.
+
+Once it runs, paste its address (`wss://your-relay/?token=...`) into Settings > Network and choose
+Save and restart. The guest gets an address over DHCP when the shell starts. To check:
+
+```bash
+ip -4 addr show eth0
+curl -sI https://example.com | head -1
+```
 
 ## Probes
 
-Probes runs `guest-selftest` in the terminal and shows each check as it finishes:
+Probes runs `guest-selftest` in the Terminal and shows each check as it finishes:
 
-| Check | What it confirms |
+| Check | What passing means |
 |---|---|
-| Kernel, CPU features | x86_64, and the CPU flags agents built for x86-64-v2 need |
-| Kernel options | 61 options from `kernel/required.config`, read from `/boot/config-*` |
-| BTF, BPF LSM, bpffs, tracefs, BPF JIT | the runtime pieces CO-RE programs and LSM hooks rely on |
-| bpftool feature probe | which BPF program types this kernel accepts |
+| Kernel, CPU features | x86_64, with the SSE4.2 and POPCNT that x86-64-v2 binaries assume |
+| Kernel options | all 61 options in `kernel/required.config` are in `/boot/config-*` |
+| BTF, BPF LSM, bpffs, tracefs, BPF JIT | the pieces CO-RE programs and LSM hooks rely on are present and active |
+| bpftool feature probe | which BPF program types the kernel accepts (31 of 32 here) |
 | tracepoint, kprobe, fentry, LSM hook | a small BPF program of each kind loads and attaches |
-| bpftrace, execve | a bpftrace one-liner sees an `execve` |
+| bpftrace, execve | a bpftrace one-liner sees a process start |
 
-The commands under "Try in the terminal" are typed into the terminal exactly as shown.
+The commands under "Try in the terminal" are typed in exactly as shown.
 
 ## EDR agent
 
-Installing an agent is the next phase of this project and is not available yet. The plan keeps
-everything secret out of the published site:
+Installing an endpoint agent from the page isn't built yet. The plan keeps every secret out of the
+published site. You'll pick the vendor's package from your own disk and paste the enrollment token;
+both stay in the tab's memory and reach the guest through the machine's file share, into a temporary
+in-memory folder that's deleted after the install. The package is installed with the vendor's own
+commands and never modified. If an agent refuses to run here, the reason gets recorded and that's
+where it stops.
 
-- You choose the vendor package (.deb or .rpm) from your own disk and paste the site token or CID.
-  Both stay in this tab's memory.
-- They reach the guest through the machine's file share, into a tmpfs that is deleted after the
-  install.
-- The guest installs the package with the vendor's documented commands. Vendor binaries are never
-  modified. If an agent refuses to run here, the reason is recorded, not worked around.
-- An agent has to reach its vendor's cloud, which a browser tab cannot do on its own: it needs a
-  relay you run (Settings, Network).
-
-Because every reload is a new machine, every install shows up as a new host in your console. Use a
-lab tenant, and decommission hosts you no longer need.
-
-## Network
-
-Without a relay the guest is offline. A browser cannot open raw TCP connections, so guest traffic
-has to go through a relay you run: a `c2w-net` endpoint over WebSocket (`wss://`). Set it in
-Settings, Network; the page restarts the machine with networking on.
+Two things to know before you try. The agent needs the relay to reach its vendor's cloud. And because
+every reload is a new machine, every install shows up as a new host in your console. Use a test
+tenant and remove hosts you're done with.
 
 ## Settings
 
-- Wallpaper: ten photos, credited on the same page and in [Credits](CREDITS.md).
-- Network: the relay address.
-- Terminal: font size and cursor blink.
-- Storage: clears the cached machine files (the next load downloads them again) or restarts the
-  machine.
+Wallpaper has ten photos, with the photographer shown under the grid. Network holds the relay
+address. Terminal sets the font size and cursor blink. Storage shows how much the cached machine
+takes and can clear it (the next visit downloads it again) or restart the machine.
 
 ## Limits
 
-- 2 virtual CPUs and 1 GiB of memory. QEMU's WebAssembly build fails once its own memory passes
-  2 GiB, which caps guest memory near this size ([details](GO_NO_GO.md)).
-- The root disk lives in the tab's memory, with about 1 GiB free.
-- Desktop Chrome, Edge or Firefox. The page needs cross-origin isolation; on hosts that cannot send
-  the headers for it, a small service worker adds them and the page reloads once.
+- One virtual CPU and 1 GiB of memory. QEMU's WebAssembly build breaks once its own memory use passes
+  2 GiB, which puts the ceiling close to this size, and a second CPU made the snapshot unreliable.
+- The disk lives in the tab's memory and has about 1 GiB free.
+- Use a desktop Chrome, Edge or Firefox.

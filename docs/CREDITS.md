@@ -30,3 +30,6 @@ fetched through [Lorem Picsum](https://picsum.photos) at 2560×1440 and stored w
 | [xterm.js](https://github.com/xtermjs/xterm.js) and its fit and WebGL addons | MIT |
 | [xterm-pty](https://github.com/mame/xterm-pty) | MIT |
 | [bpftrace](https://github.com/bpftrace/bpftrace), libbpf-tools, bpftool | Apache 2.0, LGPL/BSD, GPL 2.0 |
+| [w3m](https://github.com/tats/w3m) | MIT-style (w3m license) |
+| [gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock), used by c2w-net in the relay | Apache 2.0 |
+| [Caddy](https://caddyserver.com) | Apache 2.0 |

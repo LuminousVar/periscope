@@ -32,6 +32,7 @@ as upstream to keep the patch small.
 | bpftrace | `0.20.2-1ubuntu4.3` | `guest/Dockerfile` |
 | libbpf-tools | `0.29.1+ds-1ubuntu7` | `guest/Dockerfile` |
 | systemd | `255.4-1ubuntu8.19` | `guest/Dockerfile` |
+| w3m | `0.5.3+git20230121-2ubuntu5` (from the APT snapshot) | `guest/Dockerfile` |
 | clang / libbpf-dev (build stage only, for the hook-matrix objects) | from the same APT snapshot | `guest/Dockerfile` |
 
 ## Web
@@ -62,17 +63,17 @@ as upstream to keep the patch small.
 | actions/deploy-pages | v5.0.1 | `368f82528645a54fb793d4d04e342629a3f51346` |
 | runner image | `ubuntu-24.04` | pinned instead of `ubuntu-latest`, so a runner image switch cannot change the build |
 
-## To pin later
+## Relay
 
-| Component | Phase |
-|---|---|
-| Relay container base image and `c2w-net` build | 3 |
+| Component | Pin | Where |
+|---|---|---|
+| c2w-net | built from the `c2w/` submodule (v0.8.5) | `relay/Containerfile` |
+| golang (build stage) | `docker.io/library/golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52` | `relay/Containerfile` |
+| alpine (runtime, nftables) | `docker.io/library/alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a` | `relay/Containerfile` |
+| Caddy | `docker.io/library/caddy:2.11.8-alpine@sha256:f6228111e5fafa1a5238258d0858e103f10599b8d1659a146e7726681a002bb9` | `relay/run.sh` |
 
-## Vendor sources read (traceability, not build inputs)
+## Upstream projects read, not used
 
 | Repo | Commit |
 |---|---|
-| CrowdStrike/falcon-scripts | `a728cc92a33274b14abf2b03a095a8f1841b691c` |
-| CrowdStrike/falcon-helm | `cf5ebe1b259159bd04484533038fc6ed8758fec2` |
-| CrowdStrike/falcon-operator | `e22d665df583858f83409a3af830cb28b34884fa` |
-| pithings/unkernel (evaluated, not used) | `bc6e5ba6a06f6fd729a240d8774ec84c8e8dca66` |
+| pithings/unkernel | `bc6e5ba6a06f6fd729a240d8774ec84c8e8dca66` |

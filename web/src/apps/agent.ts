@@ -13,7 +13,7 @@ export function createAgent(wm: WindowManager, nav: AgentNav, relayHost: string)
         <span class="agent-shield" aria-hidden="true">${icons.agent}</span>
         <div>
           <div class="agent-title">No agent installed</div>
-          <div class="muted">SentinelOne or CrowdStrike Falcon, from your lab tenant</div>
+          <div class="muted">An eBPF-based endpoint agent from your own tenant</div>
         </div>
         <span class="tag">Phase 3</span>
       </div>
