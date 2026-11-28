@@ -26,7 +26,7 @@ fails.
 | B1 | Critical | **The kernel is not a vendor-supported kernel.** c2w builds plain `v6.1` (`uname -r` 6.1.0) from its own config. No vendor certifies it. Falcon "uses eBPF by default, but falls back to kernel mode on unsupported kernel versions", and kernel mode needs vendor modules for that exact kernel, which cannot exist here | `Dockerfile:490`. CS-HELM `values.yaml:9-10` | **M1: boot the stock, unmodified Ubuntu `linux-image-*-generic` kernel** inside QEMU-Wasm. It already has BTF, BPF LSM, ftrace, kprobes, audit, and fanotify. The only change is the `lsm=...,bpf` boot parameter. We will not spoof `uname` or the distro identity |
 | B2 | Critical | **No usable network path to the vendor cloud from a static page.** `?net=browser` proxies only HTTP(S) through `fetch()`, is CORS-bound, and **terminates TLS with its own CA**, which breaks any pinned agent channel | `examples/networking/fetch/README.md`. `extras/c2w-net-proxy/main.go` | `?net=delegate=wss://...` to `c2w-net` on **your VPS**. It carries raw frames, so TLS stays end-to-end. Upstream `c2w-net` has no auth and no egress filter, so Phase 3 adds both (token-gated wss, default-deny allowlist) |
 | B3 | High | **The c2w guest is a runc container, not a host.** Containerd default capabilities (no `SYS_ADMIN`, `BPF`, `PERFMON`), separate PID namespace, tmpfs on `/sys`, no tracefs/bpffs, no systemd. Falcon's own manifests require privileged, hostPID, and root | `cmd/create-spec/main.go:325-330,423`. CS-HELM `daemonset.yaml` | **Host mode**: patch c2w so the image boots as the VM's real OS with systemd as PID 1. With M1 this means replacing c2w's guest init and ISO rootfs with an ext4 or squashfs Ubuntu root on `/dev/vda`, plus a small systemd unit for c2w's `info` handshake (time, MAC, 9p mounts). c2w's QEMU-Wasm build, snapshot, packaging, network, and frontend stay |
-| B4 | High | **Memory.** wasm32 caps at 4 GiB. c2w fixes `TOTAL_MEMORY` at 3000 MiB, with a 500 MB TCG cache inside it. Default guest RAM is 128 MiB, and every guest write goes to tmpfs (RAM). Vendor RAM and disk needs are unknown | `Dockerfile:866`. `config/qemu/args-x86_64.json.template` | Guest RAM of about 1.5 to 2 GiB with a smaller `tb-size`. A writable scratch disk backed by emscripten MEMFS (JS heap, outside Wasm memory) for `/var` and `/opt`. Tab OOM remains a risk |
+| B4 | High | **Memory.** wasm32 caps at 4 GiB. c2w fixes `TOTAL_MEMORY` at 3000 MiB, with a 500 MB TCG cache inside it. Default guest RAM is 128 MiB, and every guest write goes to tmpfs (RAM). Vendor RAM and disk needs are unknown | `Dockerfile:866`. `config/qemu/args-x86_64.json.template` | The root disk lives in emscripten MEMFS (JS heap, outside Wasm memory), so disk writes do not use guest RAM. **Measured limit: guest RAM + TCG cache must stay at or below about 1.5 GiB** (see below). Shipped: 1024 MiB RAM + 256 MiB cache |
 | B5 | High | **Speed.** Guest code is JIT-translated to Wasm by TCG. A systemd boot plus agent start (engine and model load, initial scans) may run long enough to trip vendor timeouts or watchdogs. Not measured yet | no upstream numbers for an Ubuntu systemd guest | Do the systemd boot natively at build time and ship the snapshot (`vm.state`), so the browser only resumes. Measure boot and selftest in Phase 1 before investing in Phase 3 |
 | B6 | Medium | **CPU model.** No `-cpu` flag means `qemu64`: SSE3 only, no SSSE3, SSE4.x, POPCNT, AES-NI, or AVX. Any vendor binary built for x86-64-v2 or newer will die with SIGILL | `config/qemu/args-x86_64.json.template` | `-cpu max` (QEMU 8.2 TCG implements up to AVX2). The build-time snapshot and the browser run use the same QEMU source, so they match. Confirm with `/proc/cpuinfo` in Phase 1 and against the vendor CPU baseline (unknown). The guest will still identify as QEMU (CPUID, DMI), and we will not hide that |
 | B7 | Medium | **Kernel feature gap** (custom-kernel path only). About 40 needed options are off, including ftrace, kprobes, BTF, BPF LSM, audit, fanotify, modules, kallsyms, IPv6, and netfilter. BTF needs pahole, which the build image lacks, and debug info strains the 14 GB runner | ARCHITECTURE section 4 | Config fragment, `dwarves` in the kernel stage, and a post-`olddefconfig` check that fails the build. Not needed with M1 (we still verify the stock config with the same check) |
@@ -69,7 +69,7 @@ Pick 22.04 instead if the SentinelOne portal shows your agent version does not s
 | D2 release | **Ubuntu 24.04** | Switch `guest/Dockerfile` to 22.04 if the SentinelOne portal requires it |
 | B3 guest model | **host mode** patch in c2w (`GUEST_MODE=host`) | systemd is PID 1, the stock kernel boots from an ext4 `/dev/vda`, no runc |
 | B6 CPU | `-cpu max` | TCG reports `QEMU TCG CPU version 2.5+` with `sse4_2 popcnt avx avx2 aes` |
-| B4 memory | 1536 MiB guest RAM, 2 vCPUs, 384 MiB TCG cache, 1 GiB free on the root disk | CI `env:` in build.yml |
+| B4 memory | **1024 MiB guest RAM**, 2 vCPUs, 256 MiB TCG cache, 1 GiB free on the root disk | CI `env:` in build.yml. 1536 + 384 broke in the browser (next section) |
 
 Local evidence (native QEMU 11.1 on the build host, same kernel command line and devices as the
 browser, 2026-11-28):
@@ -80,4 +80,34 @@ browser, 2026-11-28):
 | snapshot size (`vm.state`, 1536 MiB RAM, free pages zeroed first) | n/a | 174 MB |
 | restore, then guest-selftest | 13/13 PASS | 13/13 PASS, 12 s from restore to the summary line |
 
-The browser (QEMU-Wasm) is slower than native TCG. CI measures it in the smoke test.
+Browser evidence (headless Chromium 159 via Playwright, `dist/` served by `web/serve.ts` on the
+build host, 2026-11-28):
+
+| Run | Guest RAM + TCG cache | Result |
+|---|---|---|
+| 1 | 1536 + 384 MiB, `-cpu max`, 2 vCPU | resumed in 5 s, then ext4 checksum errors and a QEMU worker crash: `TypeError: Cannot convert undefined to a BigInt` in `ffi_call_js` |
+| 2 to 4 | 1536 + 384 MiB, x86-64-v2 or 1 vCPU | same crash |
+| 5 | **1024 + 256 MiB**, `-cpu max`, 2 vCPU | **13/13 PASS**, no errors |
+
+Cause (found in the shipped `out.js`): emscripten's libffi glue, which QEMU-Wasm uses for every
+TCG helper call, reads arguments with signed shifts such as `HEAPU64[(arg_ptr>>3)+0>>>0]`.
+Upstream c2w reserves 3000 MiB of Wasm memory, and with 1.5 GiB of guest RAM QEMU's heap and thread
+stacks land above 2 GiB. Addresses at or above 2^31 then turn negative: helper arguments are read
+from the wrong place (the corrupt crc32c behind the ext4 errors), or out of range as `undefined`
+(the crash). Upstream c2w defaults to 128 MiB of guest RAM, so it never crosses 2 GiB. patches/0001
+now refuses `VM_MEMORY_SIZE_MB + TB_SIZE` above 1536 MiB. Fixing libffi's emscripten port to use
+unsigned shifts would lift the limit; that is upstream work, not done here.
+
+Timings for run 5, from page load:
+
+| Step | Browser (QEMU-Wasm) | Native TCG |
+|---|---|---|
+| download and decode 255 MiB from localhost, resume `vm.state` | 5 s | n/a |
+| shell ready, selftest starts | 35 s | 12 s from restore to selftest done |
+| guest-selftest total | 318 s | 10 s |
+| bpftool feature probe | 56 s | 1 s |
+| bpftrace execve one-liner (LLVM compile + attach + event) | 71 s | 4 s |
+| kernel-config check (bash + grep heavy) | 160 s | 4 s |
+
+So user-space work runs roughly 20 to 60 times slower than native TCG. Short kernel paths (BPF
+load and attach) stay within a few seconds.

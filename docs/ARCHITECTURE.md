@@ -180,7 +180,7 @@ authentication and a default-deny egress allowlist in front of or inside `c2w-ne
   must be chunked with a manifest. This is planned for Phase 2.
 - **Memory**: the QEMU build fixes `TOTAL_MEMORY` at 3000 MiB of shared Wasm memory (wasm32, 4 GiB
   ceiling). That covers guest RAM, the 500 MB TCG translation cache (`tb-size=500`), and QEMU's
-  own heap. Guest RAM above about 2 GiB is not possible without rebuilding for memory64.
+  own heap. In practice the limit is lower: emscripten's libffi glue breaks once QEMU's heap crosses 2 GiB, so guest RAM plus the TCG cache must stay at or below about 1.5 GiB (measured, GO_NO_GO.md B4).
 - **Required headers**: `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: require-corp` (`examples/emscripten/xterm-pty.conf`), because
   pthreads need `SharedArrayBuffer`.

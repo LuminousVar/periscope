@@ -12,8 +12,8 @@ The question it answers: can a licensed SentinelOne Linux agent or CrowdStrike F
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Research: c2w internals, vendor requirements, go/no-go | done ([GO_NO_GO.md](docs/GO_NO_GO.md)) |
-| 1 | Browser VM: stock kernel, systemd, eBPF tools, guest selftest | done; selftest 13/13 PASS under native QEMU (KVM and TCG) |
-| 2 | GitHub Actions build, chunked output, smoke test, Cloudflare Pages deploy | done, not yet run on GitHub |
+| 1 | Browser VM: stock kernel, systemd, eBPF tools, guest selftest | done; selftest 13/13 PASS in headless Chromium (QEMU-Wasm) and under native QEMU |
+| 2 | GitHub Actions build, chunked output, smoke test, Cloudflare Pages deploy | done; the same stages built and passed locally with Podman, the workflow itself has not run on GitHub yet |
 | 3 | Runtime-only agent injection, self-hosted relay | not started |
 | 4 | Feasibility report (Indonesian) | not started |
 
@@ -68,6 +68,11 @@ URL parameters:
 
 Without a relay the VM has no network. The page needs COOP/COEP headers (`_headers`, `web/serve.ts`),
 WebCrypto (https or localhost), and a desktop-class amount of memory.
+
+What to expect (measured locally, headless Chromium): a 255 MiB first download (cached afterwards),
+the VM resumes about 5 s after the files are in, the shell appears at about 35 s, and the full
+selftest takes about 5 minutes. The guest has 2 vCPUs and 1 GiB of RAM; QEMU-Wasm cannot go much
+higher yet (docs/GO_NO_GO.md, B4).
 
 ## Layout
 
