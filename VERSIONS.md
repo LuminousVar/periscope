@@ -41,6 +41,8 @@ as upstream to keep the patch small.
 | Bun | `1.4.0` (`34cbb9a40b4bd1bd767d134a7065e66c2432a676`) | `.github/workflows/build.yml` (`BUN_VERSION`) |
 | `@xterm/xterm` | `5.5.0` | `web/package.json`, `web/bun.lock` |
 | `@xterm/addon-fit` | `0.10.0` | same |
+| `@xterm/addon-webgl` | `0.18.0` | same |
+| `typescript` (type check only) | `6.0.3` | same |
 | `xterm-pty` (page side) | `0.12.0` | same |
 | `playwright` | `1.65.1` (2026-11-13) | same |
 | `wrangler` (via bunx) | `4.162.0` (2026-11-13) | `.github/workflows/build.yml` (`WRANGLER_VERSION`) |
@@ -56,6 +58,8 @@ as upstream to keep the patch small.
 | docker/setup-buildx-action | v4.4.1 | `f87e5991a6d7451dcb8d9637bfbc97413f497069` |
 | crazy-max/ghaction-github-runtime | v4.0.0 | `04d248b84655b509d8c44dc1d6f990c879747487` |
 | oven-sh/setup-bun | v2.2.0 | `0c5077e51419868618aeaa5fe8019c62421857d6` |
+| actions/upload-pages-artifact | v5.0.0 | `fc324d3547104276b827a68afc52ff2a11cc49c9` |
+| actions/deploy-pages | v5.0.1 | `368f82528645a54fb793d4d04e342629a3f51346` |
 | runner image | `ubuntu-24.04` | pinned instead of `ubuntu-latest`, so a runner image switch cannot change the build |
 
 ## To pin later

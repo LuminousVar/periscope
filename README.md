@@ -34,6 +34,11 @@ Then in the GitHub repository, under Settings > Secrets and variables > Actions:
 | secret | `CLOUDFLARE_API_TOKEN` | an API token with the *Cloudflare Pages: Edit* permission |
 | secret | `CLOUDFLARE_ACCOUNT_ID` | your Cloudflare account id |
 | variable (optional) | `CF_PAGES_PROJECT` | Pages project name, default `ebpf-wasm-sandbox` (created on the first deploy) |
+| variable (optional) | `GH_PAGES` | `true` to also publish on GitHub Pages (also set Settings > Pages > Source to *GitHub Actions*) |
+
+GitHub Pages cannot send the COOP/COEP headers QEMU-Wasm needs, so on such hosts the page installs a
+small service worker (`web/public/coi-sw.js`) that adds them and reloads once. Cloudflare Pages sends
+the headers itself (`_headers`).
 
 Each push to `main` runs `.github/workflows/build.yml`:
 
@@ -41,6 +46,7 @@ Each push to `main` runs `.github/workflows/build.yml`:
 2. packs `dist/` (chunks under 25 MiB with SHA-256, manifest, page) and uploads it as the `dist` artifact;
 3. `smoke`: boots `dist/` in headless Chromium and waits for `guest-selftest`'s summary. It reports only and does not block the deploy;
 4. `deploy`: `wrangler pages deploy dist`. It is skipped with a warning if the two secrets are not set.
+5. `pages`: GitHub Pages, only when `GH_PAGES` is `true`.
 
 The first run is long (QEMU for emscripten, glib, and native QEMU are compiled). Later runs reuse
 the toolchain from the Actions cache.
@@ -56,7 +62,10 @@ scripts/build-local.sh
 bun run web/serve.ts
 ```
 
-Open http://127.0.0.1:8080/ in Chrome, Edge or Firefox. Or download the `dist` artifact from a
+Open http://127.0.0.1:8080/ in Chrome, Edge or Firefox. The page is a small desktop: a top bar with
+the VM state, a dock, and windows for the Terminal (the guest's console), eBPF Lab (runs
+`guest-selftest` and shows the results), EDR Agent (the seat-hygiene warning; the install itself is
+Phase 3), Settings (relay, font size, cached VM), and System (build, VM shape, boot timings). Or download the `dist` artifact from a
 workflow run, unzip it, and serve it with `bun run web/serve.ts --dir <unzipped dir>`.
 
 URL parameters:
