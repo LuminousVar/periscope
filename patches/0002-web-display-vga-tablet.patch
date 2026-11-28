@@ -1,0 +1,39 @@
+diff --git a/Dockerfile b/Dockerfile
+index f2c91da..c6e8ba1 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -115,6 +115,10 @@ RUN apt-get update && apt-get install -y git
+ RUN git clone --depth 100 ${QEMU_REPO} /qemu && \
+     cd /qemu && \
+     git checkout ${QEMU_REPO_VERSION}
++# ebpf-wasm-sandbox: QEMU patches (patches/qemu/ in the repo; scripts/apply-patches.sh copies them
++# into qemu-patches/). Native and WebAssembly builds share this source, so the snapshot matches.
++COPY --link --from=assets ./qemu-patches/ /qemu-patches/
++RUN cd /qemu && for p in /qemu-patches/*.patch; do git apply "$p"; done
+ FROM scratch AS qemu-repo
+ COPY --link --from=qemu-repo-base /qemu /
+ 
+@@ -941,7 +945,7 @@ FROM qemu-emscripten-dev AS qemu-emscripten-dev-amd64
+ RUN EXTRA_CFLAGS="-O3 -Wno-error=unused-command-line-argument -Wno-error=unused-but-set-variable -matomics -mbulk-memory -DNDEBUG -DG_DISABLE_ASSERT -D_GNU_SOURCE -sASYNCIFY=1 -pthread -sPROXY_TO_PTHREAD=1 -sFORCE_FILESYSTEM -sALLOW_TABLE_GROWTH -sTOTAL_MEMORY=$((3000*1024*1024)) -sWASM_BIGINT -sMALLOC=emmalloc -sEXPORT_ES6=1 -sASYNCIFY_IMPORTS=ffi_call_js $XTERM_PTY_CFLAGS " ; \
+     emconfigure ../configure --static --target-list=x86_64-softmmu --cpu=wasm32 --cross-prefix= \
+     --without-default-features --enable-system --with-coroutine=fiber --enable-virtfs \
+-    --extra-cflags="$EXTRA_CFLAGS" --extra-cxxflags="$EXTRA_CFLAGS" --extra-ldflags="-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS" && \
++    --extra-cflags="$EXTRA_CFLAGS" --extra-cxxflags="$EXTRA_CFLAGS" --extra-ldflags="-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS,HEAPU8" && \
+     emmake make -j $(nproc) qemu-system-x86_64
+ 
+ FROM qemu-emscripten-dev-amd64 AS qemu-emscripten-pack-amd64
+diff --git a/config/qemu/args-x86_64-host.json.template b/config/qemu/args-x86_64-host.json.template
+index 2356328..d68fcd3 100644
+--- a/config/qemu/args-x86_64-host.json.template
++++ b/config/qemu/args-x86_64-host.json.template
+@@ -5,8 +5,9 @@
+     "-L", "/pack/",
+     "-drive", "if=virtio,format=raw,file=/pack/rootfs.bin",
+     "-kernel", "/pack/bzImage",
+-    "-append", "console=ttyS0,115200n8 root=/dev/vda rw rootfstype=ext4 rootwait fsck.mode=skip acpi=off net.ifnames=0 biosdevname=0 lsm=landlock,lockdown,yama,integrity,apparmor,bpf random.trust_cpu=on systemd.show_status=error loglevel=${LOGLEVEL}",
++    "-append", "console=ttyS0,115200n8 root=/dev/vda rw rootfstype=ext4 rootwait fsck.mode=skip acpi=off net.ifnames=0 biosdevname=0 lsm=landlock,lockdown,yama,integrity,apparmor,bpf random.trust_cpu=on systemd.show_status=error loglevel=${LOGLEVEL} vga=0x344",
+     "-object", "rng-builtin,id=rng0", "-device", "virtio-rng-pci,rng=rng0",
++    "-vga", "std", "-device", "virtio-tablet-pci",
+     "-virtfs", "local,path=${WASI0_PATH},mount_tag=wasi0,security_model=passthrough,id=wasi0",
+     "-virtfs", "local,path=${WASI1_PATH},mount_tag=wasi1,security_model=passthrough,id=wasi1",
+     "-netdev", "socket,id=vmnic,connect=127.0.0.1:8888", "-device", "virtio-net-pci,netdev=vmnic"

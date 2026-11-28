@@ -76,9 +76,9 @@ RUN set -eux; \
     chmod 0755 /usr/local/bin/guest-selftest /usr/local/libexec/c2w-*; \
     systemctl set-default multi-user.target; \
     systemctl enable c2w-handshake.service c2w-console.service c2w-winsize.service \
-      systemd-networkd.service systemd-resolved.service; \
+      systemd-networkd.service systemd-resolved.service getty@tty1.service; \
     systemctl mask \
-      serial-getty@ttyS0.service getty@tty1.service console-getty.service \
+      serial-getty@ttyS0.service console-getty.service \
       systemd-firstboot.service systemd-networkd-wait-online.service systemd-timesyncd.service \
       apt-daily.timer apt-daily-upgrade.timer motd-news.timer dpkg-db-backup.timer \
       e2scrub_all.timer fstrim.timer; \

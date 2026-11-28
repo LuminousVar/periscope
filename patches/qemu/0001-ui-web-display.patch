@@ -1,0 +1,249 @@
+diff --git a/ui/meson.build b/ui/meson.build
+index 0ccb338..7610a59 100644
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -19,6 +19,10 @@ system_ss.add(files(
+   'util.c',
+ ))
+ system_ss.add(when: pixman, if_true: files('console-vc.c'), if_false: files('console-vc-stubs.c'))
++if cc.get_define('__EMSCRIPTEN__') != ''
++  # Screen and input for the page that runs QEMU-Wasm (ui/web-display.c).
++  system_ss.add(files('web-display.c'))
++endif
+ if dbus_display
+   system_ss.add(files('dbus-module.c'))
+ endif
+diff --git a/ui/web-display.c b/ui/web-display.c
+new file mode 100644
+index 0000000..953bd70
+--- /dev/null
++++ b/ui/web-display.c
+@@ -0,0 +1,228 @@
++/*
++ * Web display for QEMU-Wasm: shows the guest's screen in the page and takes the page's keyboard
++ * and mouse input, through one block of shared memory instead of calls between threads.
++ *
++ * QEMU-Wasm runs QEMU in workers (PROXY_TO_PTHREAD). The page's main thread can read and write
++ * the shared WebAssembly memory directly, so this file only publishes where the current screen
++ * surface is and which part of it changed, and drains an input ring the page fills. The page
++ * finds the block with Module._qemu_web_display().
++ *
++ * Block layout, all uint32:
++ *   [0] magic "WDSP"   [1] version
++ *   [2] seq: odd while QEMU writes [3..11], even when stable
++ *   [3] surface data pointer  [4] width  [5] height  [6] stride  [7] pixman format
++ *   [8..11] dirty x, y, w, h: everything changed since the page last drew
++ *   [12] taken: the seq the page last drew; QEMU starts a new dirty area when taken == seq
++ *   [13] refresh interval the page wants, in ms (0 = QEMU's default)
++ *   [14] input write index (page)  [15] input read index (QEMU)
++ *   [16..] input ring, WD_RING entries of 4 uint32: type, a, b, c
++ *
++ * Input types: 1 key (a = Linux evdev code, b = down), 2 absolute pointer (a = x, b = y, in
++ * surface pixels), 3 button (a = 0 left, 1 middle, 2 right; b = down), 4 wheel (a = 1 up, 2 down).
++ *
++ * Built only for emscripten; registers itself when the machine is ready if a graphic console
++ * exists, alongside whatever -display is configured.
++ */
++#include "qemu/osdep.h"
++#include "qemu/module.h"
++#include "qemu/notify.h"
++#include "sysemu/sysemu.h"
++#include "ui/console.h"
++#include "ui/input.h"
++#include <emscripten.h>
++
++#define WD_MAGIC 0x50534457u /* "WDSP" */
++#define WD_VERSION 1
++#define WD_RING 256
++
++enum { WD_KEY = 1, WD_ABS = 2, WD_BTN = 3, WD_WHEEL = 4 };
++
++typedef struct WebDisplayShared {
++    uint32_t magic, version, seq;
++    uint32_t data, width, height, stride, format;
++    uint32_t dx, dy, dw, dh;
++    uint32_t taken, interval;
++    uint32_t in_w, in_r;
++    uint32_t ring[WD_RING][4];
++} WebDisplayShared;
++
++static WebDisplayShared shared = { .magic = WD_MAGIC, .version = WD_VERSION };
++static DisplayChangeListener wd_dcl;
++static DisplaySurface *wd_surface;
++static int dirty_x0, dirty_y0, dirty_x1, dirty_y1; /* empty when x1 <= x0 */
++static uint32_t wd_interval = GUI_REFRESH_INTERVAL_DEFAULT;
++
++/* Called by the page; returns the address of the shared block. */
++uint32_t qemu_web_display(void);
++EMSCRIPTEN_KEEPALIVE uint32_t qemu_web_display(void)
++{
++    return (uint32_t)(uintptr_t)&shared;
++}
++
++static void dirty_add(int x, int y, int w, int h)
++{
++    if (w <= 0 || h <= 0) {
++        return;
++    }
++    if (dirty_x1 <= dirty_x0) {
++        dirty_x0 = x;
++        dirty_y0 = y;
++        dirty_x1 = x + w;
++        dirty_y1 = y + h;
++        return;
++    }
++    dirty_x0 = MIN(dirty_x0, x);
++    dirty_y0 = MIN(dirty_y0, y);
++    dirty_x1 = MAX(dirty_x1, x + w);
++    dirty_y1 = MAX(dirty_y1, y + h);
++}
++
++static void publish(void)
++{
++    uint32_t seq = shared.seq; /* QEMU is the only writer */
++    int x0, y0, x1, y1;
++
++    if (!wd_surface || dirty_x1 <= dirty_x0) {
++        return;
++    }
++    x0 = dirty_x0;
++    y0 = dirty_y0;
++    x1 = dirty_x1;
++    y1 = dirty_y1;
++    __atomic_store_n(&shared.seq, seq + 1, __ATOMIC_RELEASE);
++    if (__atomic_load_n(&shared.taken, __ATOMIC_ACQUIRE) != seq) {
++        /* The page hasn't drawn the previous area yet: keep it in the new one. */
++        x0 = MIN(x0, (int)shared.dx);
++        y0 = MIN(y0, (int)shared.dy);
++        x1 = MAX(x1, (int)(shared.dx + shared.dw));
++        y1 = MAX(y1, (int)(shared.dy + shared.dh));
++    }
++    shared.data = (uint32_t)(uintptr_t)surface_data(wd_surface);
++    shared.width = surface_width(wd_surface);
++    shared.height = surface_height(wd_surface);
++    shared.stride = surface_stride(wd_surface);
++    shared.format = surface_format(wd_surface);
++    x1 = MIN(x1, (int)shared.width);
++    y1 = MIN(y1, (int)shared.height);
++    shared.dx = x0;
++    shared.dy = y0;
++    shared.dw = MAX(x1 - x0, 0);
++    shared.dh = MAX(y1 - y0, 0);
++    __atomic_store_n(&shared.seq, seq + 2, __ATOMIC_RELEASE);
++    dirty_x0 = dirty_x1 = 0;
++}
++
++static void drain_input(QemuConsole *con)
++{
++    static const InputButton buttons[] = {
++        INPUT_BUTTON_LEFT, INPUT_BUTTON_MIDDLE, INPUT_BUTTON_RIGHT,
++    };
++    uint32_t w = __atomic_load_n(&shared.in_w, __ATOMIC_ACQUIRE);
++    uint32_t r = shared.in_r;
++    bool sync = false;
++
++    while (r != w) {
++        uint32_t *e = shared.ring[r % WD_RING];
++        int q;
++
++        switch (e[0]) {
++        case WD_KEY:
++            q = qemu_input_linux_to_qcode(e[1]);
++            if (q != Q_KEY_CODE_UNMAPPED) {
++                qemu_input_event_send_key_qcode(con, q, e[2] != 0);
++            }
++            break;
++        case WD_ABS:
++            if (wd_surface) {
++                qemu_input_queue_abs(con, INPUT_AXIS_X, e[1], 0, surface_width(wd_surface));
++                qemu_input_queue_abs(con, INPUT_AXIS_Y, e[2], 0, surface_height(wd_surface));
++                sync = true;
++            }
++            break;
++        case WD_BTN:
++            if (e[1] < ARRAY_SIZE(buttons)) {
++                qemu_input_queue_btn(con, buttons[e[1]], e[2] != 0);
++                sync = true;
++            }
++            break;
++        case WD_WHEEL:
++            if (e[1] == 1 || e[1] == 2) {
++                InputButton b = e[1] == 1 ? INPUT_BUTTON_WHEEL_UP : INPUT_BUTTON_WHEEL_DOWN;
++                qemu_input_queue_btn(con, b, true);
++                qemu_input_event_sync();
++                qemu_input_queue_btn(con, b, false);
++                sync = true;
++            }
++            break;
++        }
++        r++;
++    }
++    __atomic_store_n(&shared.in_r, r, __ATOMIC_RELEASE);
++    if (sync) {
++        qemu_input_event_sync();
++    }
++}
++
++static void wd_refresh(DisplayChangeListener *dcl)
++{
++    uint32_t want = __atomic_load_n(&shared.interval, __ATOMIC_ACQUIRE);
++
++    graphic_hw_update(dcl->con);
++    drain_input(dcl->con);
++    publish();
++    if (want && want != wd_interval) {
++        wd_interval = want;
++        update_displaychangelistener(dcl, want);
++    }
++}
++
++static void wd_gfx_update(DisplayChangeListener *dcl, int x, int y, int w, int h)
++{
++    dirty_add(x, y, w, h);
++}
++
++static void wd_gfx_switch(DisplayChangeListener *dcl, DisplaySurface *new_surface)
++{
++    wd_surface = new_surface;
++    if (new_surface) {
++        dirty_add(0, 0, surface_width(new_surface), surface_height(new_surface));
++    }
++}
++
++static bool wd_check_format(DisplayChangeListener *dcl, pixman_format_code_t format)
++{
++    /* The page converts these two; VGA renders anything else into an x8r8g8b8 copy. */
++    return format == PIXMAN_x8r8g8b8 || format == PIXMAN_a8r8g8b8;
++}
++
++static const DisplayChangeListenerOps wd_ops = {
++    .dpy_name = "web",
++    .dpy_refresh = wd_refresh,
++    .dpy_gfx_update = wd_gfx_update,
++    .dpy_gfx_switch = wd_gfx_switch,
++    .dpy_gfx_check_format = wd_check_format,
++};
++
++static void wd_machine_ready(Notifier *n, void *data)
++{
++    QemuConsole *con;
++    int i;
++
++    for (i = 0; (con = qemu_console_lookup_by_index(i)) != NULL; i++) {
++        if (qemu_console_is_graphic(con)) {
++            wd_dcl.ops = &wd_ops;
++            wd_dcl.con = con;
++            register_displaychangelistener(&wd_dcl);
++            return;
++        }
++    }
++}
++
++static Notifier wd_ready_notifier = { .notify = wd_machine_ready };
++
++static void web_display_register(void)
++{
++    qemu_add_machine_init_done_notifier(&wd_ready_notifier);
++}
++
++type_init(web_display_register)

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Apply patches/*.patch to the c2w/ submodule working tree.
-# Idempotent: a patch that is already applied is skipped, a patch that conflicts fails the run.
-# The submodule commit itself stays pinned (VERSIONS.md); only its working tree changes.
-#   scripts/apply-patches.sh          apply
-#   scripts/apply-patches.sh --reset  drop local changes in c2w/ first, then apply
+# Apply patches/*.patch, in order, to the c2w/ submodule working tree. The tree is reset to the
+# pinned commit first, so running this again gives the same result; c2w/ never carries other edits.
+# A patch that doesn't apply fails the run. The submodule commit itself stays pinned (VERSIONS.md).
+#   scripts/apply-patches.sh          (--reset is accepted and means the same)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,10 +20,8 @@ if [ "$actual_commit" != "$expected_commit" ]; then
   exit 1
 fi
 
-if [ "${1:-}" = "--reset" ]; then
-  git -C "$c2w" checkout -q -- .
-  git -C "$c2w" clean -fdq
-fi
+git -C "$c2w" checkout -q -- .
+git -C "$c2w" clean -fdq
 
 shopt -s nullglob
 patches=("$root"/patches/*.patch)
@@ -35,9 +32,7 @@ fi
 
 for p in "${patches[@]}"; do
   name="$(basename "$p")"
-  if git -C "$c2w" apply --whitespace=nowarn --check --reverse "$p" 2>/dev/null; then
-    echo "already applied: $name"
-  elif git -C "$c2w" apply --whitespace=nowarn --check "$p"; then
+  if git -C "$c2w" apply --whitespace=nowarn --check "$p"; then
     git -C "$c2w" apply --whitespace=nowarn "$p"
     echo "applied: $name"
   else
@@ -46,9 +41,21 @@ for p in "${patches[@]}"; do
   fi
 done
 
+# QEMU patches go into the c2w build context; the patched c2w Dockerfile applies them after it
+# clones QEMU. qemu-patches/ is untracked in the submodule and recreated on every run.
+qemu_patches=("$root"/patches/qemu/*.patch)
+rm -rf "$c2w/qemu-patches"
+mkdir -p "$c2w/qemu-patches"
+if [ "${#qemu_patches[@]}" -gt 0 ]; then
+  cp "${qemu_patches[@]}" "$c2w/qemu-patches/"
+  echo "copied ${#qemu_patches[@]} QEMU patch(es) to c2w/qemu-patches/"
+fi
+
 # The browser build relies on these; fail early if a patch drifted.
 grep -q '^ARG GUEST_MODE=' "$c2w/Dockerfile"
 grep -q 'AS js-qemu-amd64-raw' "$c2w/Dockerfile"
+grep -q 'qemu-patches' "$c2w/Dockerfile"
+grep -q 'virtio-tablet-pci' "$c2w/config/qemu/args-x86_64-host.json.template"
 grep -q 'lsm=[^ "]*bpf' "$c2w/config/qemu/args-x86_64-host.json.template"
 
 # The guest image verifies its kernel against the lsm= the VM boots with; keep the two equal.

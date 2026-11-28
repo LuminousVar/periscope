@@ -69,6 +69,13 @@ prewarm() {
 # DNS through systemd-resolved, set up before the snapshot so nothing has to start afterwards.
 ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 
+# The Display window's console (tty1, autologin) is in the snapshot too: wait for its shell.
+for _ in $(seq 1 120); do
+  pgrep -t tty1 -x bash > /dev/null && break
+  sleep 0.5
+done
+pgrep -t tty1 -x bash > /dev/null && echo "tty1 shell ready" || echo "tty1 shell not up, continuing"
+
 zero_free_ram
 prewarm
 
