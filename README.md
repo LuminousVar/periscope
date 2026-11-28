@@ -10,14 +10,15 @@ an agent at runtime) isn't built yet. What works today:
 
 - a desktop in the page with a terminal, a text-mode web browser, an eBPF check runner, settings and
   documentation;
+- a Display window with the machine's screen (1024×768 VGA, keyboard and mouse);
 - `guest-selftest`, which passes 13 of 13 checks in headless Chromium (tracepoint, kprobe, fentry and
   LSM programs load and attach; bpftrace sees an `execve`);
 - internet access through a relay you run yourself ([docs/RELAY.md](docs/RELAY.md)).
 
-Measured locally in headless Chromium: the first visit downloads about 260 MiB and later visits load from
-the browser's cache. A shell is ready about 14 seconds after the page starts loading, and a keystroke
-comes back in about a tenth of a second. Programs that do real work are slow: the selftest takes
-about 6 minutes.
+Measured locally in headless Chromium: the first visit downloads about 260 MiB and later visits load
+from the browser's cache. A shell is ready about 14 seconds after the page starts loading, a
+keystroke shows up in about 12 ms, and a short command answers in about a tenth of a second.
+Programs that do real work are slow: the selftest takes about 6 minutes.
 
 ## Deploy with GitHub Actions
 
@@ -73,7 +74,7 @@ starts, and `?net=delegate=wss://host/?token=...` connects a relay without going
 | Path | Contents |
 |---|---|
 | `c2w/` | container2wasm v0.8.5 as a git submodule, never edited in place |
-| `patches/` | our changes to c2w, applied by `scripts/apply-patches.sh` |
+| `patches/` | our changes to c2w, and to QEMU-Wasm in `patches/qemu/`, applied by `scripts/apply-patches.sh` |
 | `guest/` | the guest image: Dockerfile, systemd units, the boot handshake, a small C helper, BPF test programs |
 | `kernel/` | the kernel options the guest must have, and the check that fails the build without them |
 | `relay/` | the network relay: c2w-net behind an egress filter, Caddy for TLS and the token check |

@@ -43,8 +43,13 @@ systemd as PID 1. `patches/0001` adds a host mode instead, plus a few build chan
 | memory guard | refuses `VM_MEMORY_SIZE_MB + TB_SIZE` above 1536 MiB (see "Limits") |
 | pinned base images, no `npm` | every base image by digest; `emscripten-pty.js` comes from a checksummed tarball |
 
-`scripts/apply-patches.sh` applies the patch to the submodule's working tree and checks that the
-submodule sits at the pinned commit.
+`patches/0002` adds what the Display window needs: a VGA card and a virtio tablet in the QEMU flags,
+`vga=0x344` on the kernel command line, the QEMU patch from `patches/qemu/` applied right after c2w
+clones QEMU, and `HEAPU8` exported to the page. Native QEMU (which takes the snapshot) and QEMU-Wasm
+build from that same patched source.
+
+`scripts/apply-patches.sh` checks that the submodule sits at the pinned commit, resets its working
+tree, applies the patches in order, and copies the QEMU patches into c2w's build context.
 
 ## The snapshot
 
@@ -114,6 +119,32 @@ browser's `fetch()`. Periscope doesn't offer it. It can only carry HTTP and HTTP
 allow cross-origin requests, and it decrypts HTTPS with its own certificate, which software that
 checks certificates will refuse.
 
+## Display
+
+c2w builds QEMU-Wasm without any display backend, so `patches/qemu/0001-ui-web-display.patch` adds
+one, `ui/web-display.c`. It never calls into the page. QEMU runs in web workers, and the page's main
+thread can read and write the WebAssembly memory directly, so the backend keeps one block of memory
+that both sides use:
+
+- QEMU writes where the screen's pixels are (the VGA memory itself, 1024×768 at 32 bits) and the
+  rectangle that changed since the page last drew. A sequence number that is odd while QEMU writes
+  tells the page when the values belong together.
+- The page writes keyboard and mouse events into a ring of 256 entries. QEMU takes them at its next
+  screen refresh.
+
+The page finds the block through an exported function, `_qemu_web_display()`, and copies the
+changed rectangle into a canvas, swapping QEMU's `x8r8g8b8` bytes into the canvas's RGBA order. It
+asks QEMU to refresh every 30 ms while the Display window is visible and every 3 seconds otherwise.
+
+In the guest, `vga=0x344` makes the kernel ask the VGA BIOS for a 1024×768×32 VESA mode while it
+boots. `simpledrm` turns that mode into a framebuffer and fbcon draws tty1 on it; a getty logs root
+in there before the snapshot. The virtio tablet reports absolute positions. Keys go in as Linux key
+codes, which QEMU maps to its own.
+
+With the display in place, measured the same way as below: the screen shows 0.5 s after the window
+opens, the time to a shell didn't change, a keystroke still showed up in a median 12 ms in runs with
+and without the display, and `vm.state` grew by 4 MB.
+
 ## Cross-origin isolation
 
 QEMU's threads need `SharedArrayBuffer`, which browsers only allow on a cross-origin isolated page:
@@ -146,7 +177,8 @@ from page load:
 | snapshot resumed | 5 s |
 | shell ready | 13 to 15 s |
 | `eth0` has an address from the relay | within 15 s of the shell |
-| keystroke to echo | median 100 to 120 ms |
+| keystroke shown in the terminal | median 12 ms |
+| `echo` command, Enter to output | median 100 to 150 ms |
 | full selftest | about 6 minutes (10 s under native QEMU) |
 
 The time to a shell went from 50 s to about 14 s by removing processes from the resume path: no
@@ -161,10 +193,11 @@ timestamps taken inside a long-running session drift.
 
 | Path | Contents |
 |---|---|
-| `patches/0001-*.patch` | all changes to c2w |
+| `patches/000*.patch` | all changes to c2w |
+| `patches/qemu/` | changes to QEMU-Wasm (the web display) |
 | `guest/rootfs/usr/local/libexec/c2w-*` | handshake, console, window-size scripts |
 | `guest/tools/c2w-session.c` | the resume helper |
 | `web/src/vm.ts`, `web/src/loader.ts` | download, verification, QEMU start |
 | `web/src/desktop/` | window manager, top bar, dock |
-| `web/src/apps/` | Terminal, Browser, Probes, EDR Agent, Documentation, Settings, System |
+| `web/src/apps/` | Terminal, Browser, Display, Probes, EDR Agent, Documentation, Settings, System |
 | `relay/` | the network relay |

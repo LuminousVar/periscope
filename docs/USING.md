@@ -20,10 +20,10 @@ in the guest is gone.
 The Terminal is the machine's serial console, logged in as root. When you resize the window the
 guest gets the new size, and full-screen programs such as `less` or `top` redraw.
 
-Typing feels normal: a keystroke comes back in about a tenth of a second. Programs that do real work
-are another matter. Every instruction is translated to WebAssembly first, so expect things to run
-20 to 60 times slower than on a regular machine. `bpftrace` takes about a minute to attach its first
-probe.
+Typing feels normal: a keystroke shows up in about 12 ms, and a short command such as `echo` answers
+in about a tenth of a second. Programs that do real work are another matter. Every instruction is
+translated to WebAssembly first, so expect things to run 20 to 60 times slower than on a regular
+machine. `bpftrace` takes about a minute to attach its first probe.
 
 The shell reads a short setup file instead of Ubuntu's login profile, because each extra process at
 startup costs seconds here. Run `bash -l` if you want the full profile.
@@ -35,11 +35,25 @@ pick a shortcut; the shortcuts are sites that read well as text, such as DuckDuc
 Wikipedia's mobile pages. In w3m, `U` opens another address, Tab moves between links, Enter follows
 one, `B` goes back and `q` then `y` quits.
 
-There's no graphical browser, on purpose. The machine has no display, only the serial console, and
-a graphical browser would need more than the guest's 1 GiB of memory and minutes of startup under
-emulation.
+There's no graphical browser yet. Firefox and the Chromium-based browsers need more memory than the
+guest's 1 GiB and minutes to start under emulation. A lighter one on the Display window, described
+below, is the next step.
 
-Browsing needs a relay, described next.
+Browsing needs a relay, described below.
+
+## Display
+
+The Display window shows the machine's screen: QEMU's VGA card at 1024×768, with a console on tty1
+that's already logged in as root. Click the screen to type there. The mouse works as well, as an
+absolute pointer, though the text console has no use for it. For now nothing graphical is installed
+in the guest.
+
+Keys are sent by their position on the keyboard, so the guest reads them with a US layout, whatever
+layout your computer uses. Shortcuts your browser keeps for itself, such as Ctrl+W, don't reach the
+guest.
+
+While the window is closed, QEMU looks at the screen every 3 seconds instead of every 30 ms, so a
+closed Display costs next to nothing.
 
 ## Connecting to the internet
 
