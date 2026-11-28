@@ -1,0 +1,5 @@
+# guest/Dockerfile uses the repo root as context; send only what it copies.
+*
+!guest/
+!kernel/
+!scripts/guest-selftest.sh

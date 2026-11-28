@@ -1,0 +1,5 @@
+
+  ebpf-wasm-sandbox guest: Ubuntu 24.04, stock kernel, emulated x86_64 (QEMU-Wasm, TCG).
+  guest-selftest     run the eBPF checks (PASS/FAIL per item)
+  This VM is ephemeral. A page reload is a new machine with a new machine-id.
+

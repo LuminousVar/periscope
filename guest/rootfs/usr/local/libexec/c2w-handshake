@@ -1,0 +1,123 @@
+#!/bin/bash
+# c2w-handshake: guest side of the c2w boot protocol for GUEST_MODE=host (systemd as PID 1).
+#
+# At image build time c2w boots this VM once in native QEMU and saves a snapshot (vm.state) as
+# soon as the marker below shows up on the serial console. Every browser session resumes from
+# that snapshot inside the loop that waits for /mnt/wasi1/info, a file only the page provides.
+# The script then applies that session's settings and starts the console.
+#
+# Keys in info, one "key: value" per line (c2w's own t: and n:, plus ours):
+#   t: <unix seconds>    set the clock
+#   n: <mac>             bring up eth0 with this MAC and run DHCP (c2w-net over WebSocket)
+#   r: <hex>             random bytes credited to the kernel RNG; every session must differ,
+#                        because every session starts from the same snapshotted RNG state
+#   h: <hostname>        hostname for this session
+#   s: <cols> <rows>     terminal size
+#   x: selftest          run guest-selftest on the console before the shell
+#   env: KEY=VALUE       appended to /etc/environment
+set -u
+
+mkdir -p /run/c2w /mnt/wasi1 /mnt/host
+exec >>/run/c2w/handshake.log 2>&1
+echo "start $(date -u +%FT%TZ)"
+
+modprobe 9pnet_virtio || echo "modprobe 9pnet_virtio failed"
+modprobe 9p || echo "modprobe 9p failed"
+
+# Zero the free RAM before the snapshot. QEMU stores zero pages as flags, so this keeps
+# vm.state (and the download) small. tmpfs pages are zeroed when allocated and stay zero
+# after they are freed.
+prepare_snapshot() {
+  sync
+  echo 3 > /proc/sys/vm/drop_caches
+  local avail_mb
+  avail_mb=$(( $(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) / 1024 - 128 ))
+  if [ "$avail_mb" -gt 64 ]; then
+    mkdir -p /run/c2w/zero
+    if mount -t tmpfs -o "size=${avail_mb}m,mode=0700" c2wzero /run/c2w/zero; then
+      dd if=/dev/zero of=/run/c2w/zero/fill bs=1M count="$avail_mb" status=none || true
+      umount /run/c2w/zero
+    fi
+    rmdir /run/c2w/zero 2>/dev/null || true
+  fi
+  echo 3 > /proc/sys/vm/drop_caches
+}
+prepare_snapshot
+
+echo "marker $(date -u +%FT%TZ)"
+printf '==========' > /dev/ttyS0
+
+# Build time: the snapshot is taken during this loop and the VM is stopped.
+# Browser: the page has written /pack/info, so the mount finds it.
+# 9p blocks migration while mounted, so mount only briefly (same pattern as c2w's init).
+while :; do
+  sleep 1
+  if mount -t 9p -o trans=virtio,version=9p2000.L wasi1 /mnt/wasi1 2>/dev/null; then
+    [ -f /mnt/wasi1/info ] && break
+    umount /mnt/wasi1 || true
+  fi
+done
+echo "resumed $(date -u +%FT%TZ)"
+
+info=/mnt/wasi1/info
+val() { sed -n "s/^$1:[[:space:]]*//p" "$info" | tail -1; }
+
+t="$(val t)"
+if [[ "$t" =~ ^[0-9]+$ ]]; then
+  date -u -s "@$t" >/dev/null && echo "clock set"
+fi
+
+r="$(val r)"
+if [[ "$r" =~ ^([0-9a-f]{2}){16,256}$ ]]; then
+  # RNDADDENTROPY (0x40085203) credits the bytes, RNDRESEEDCRNG (0x5207) reseeds right away.
+  perl -e '
+    my $buf = pack("H*", $ARGV[0]); my $n = length($buf);
+    open(my $f, ">", "/dev/urandom") or die "open /dev/urandom: $!\n";
+    ioctl($f, 0x40085203, pack("i i", $n * 8, $n) . $buf) or die "RNDADDENTROPY: $!\n";
+    ioctl($f, 0x5207, 0) or die "RNDRESEEDCRNG: $!\n";
+  ' "$r" && echo "rng reseeded"
+else
+  echo "no usable r: line, RNG keeps the snapshot state"
+fi
+
+# New machine identity per session (the snapshot is shared by every session).
+rm -f /etc/machine-id && systemd-machine-id-setup >/dev/null && echo "machine-id regenerated"
+
+h="$(val h)"
+if [[ "$h" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; then
+  hostname "$h"
+  echo "$h" > /etc/hostname
+  sed -i "s/^127\.0\.1\.1.*/127.0.1.1\t$h/" /etc/hosts
+  echo "hostname $h"
+fi
+
+s="$(val s)"
+if [[ "$s" =~ ^[0-9]{1,3}\ [0-9]{1,3}$ ]]; then
+  echo "$s" > /run/c2w/size
+fi
+
+if [ "$(val x)" = "selftest" ]; then
+  echo selftest > /run/c2w/autorun
+fi
+
+grep -E '^env:[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=' "$info" | sed 's/^env:[[:space:]]*//' >> /etc/environment || true
+
+mac="$(val n)"
+if [[ "$mac" =~ ^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$ ]]; then
+  ip link set dev eth0 down
+  ip link set dev eth0 address "$mac"
+  ip link set dev eth0 up
+  mkdir -p /run/systemd/network
+  printf '[Match]\nName=eth0\n\n[Network]\nDHCP=ipv4\n' > /run/systemd/network/20-c2w-eth0.network
+  ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+  systemctl restart systemd-networkd.service systemd-resolved.service || echo "network restart failed"
+  echo "network on eth0 ($mac)"
+else
+  echo "no network for this session"
+fi
+
+# The page's emscripten FS, read-only. Phase 3 puts runtime-only files here.
+mount -t 9p -o trans=virtio,version=9p2000.L,ro wasi0 /mnt/host || echo "wasi0 mount failed"
+
+systemctl --no-block start c2w-console.service
+echo "done $(date -u +%FT%TZ)"

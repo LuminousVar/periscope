@@ -1,0 +1,16 @@
+#!/bin/bash
+# The browser terminal: optional autorun, then a root autologin getty on the serial console.
+if [ -f /run/c2w/size ]; then
+  read -r cols rows < /run/c2w/size
+  stty cols "$cols" rows "$rows" 2>/dev/null || true
+fi
+
+if [ -f /run/c2w/autorun ]; then
+  what="$(cat /run/c2w/autorun)"
+  rm -f /run/c2w/autorun
+  case "$what" in
+    selftest) /usr/local/bin/guest-selftest || true ;;
+  esac
+fi
+
+exec /sbin/agetty -o '-p -f -- \u' --noclear --autologin root --keep-baud 115200,57600,38400,9600 - xterm-256color

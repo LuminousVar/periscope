@@ -1,0 +1,11 @@
+[Unit]
+Description=c2w boot handshake (snapshot marker, then per-session settings)
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/c2w-handshake
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
