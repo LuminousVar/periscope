@@ -58,6 +58,10 @@ export function createBrowser(wm: WindowManager, terminal: TerminalApp, nav: { o
                <button class="btn" data-act="relay">Set relay</button>
              </div>`
       }
+      <div class="alt-browser">
+        <span>For pages with pictures and layout, NetSurf runs in the Display window.</span>
+        <button class="btn" data-act="display">Open Display</button>
+      </div>
       <h2>Shortcuts</h2>
       <ul class="shortcuts">
         ${SHORTCUTS.map(([name, url], i) => `<li><button class="shortcut" data-go="${i}"><span>${esc(name)}</span><span class="muted small">${esc(new URL(url).host)}</span></button></li>`).join("")}
@@ -88,6 +92,11 @@ export function createBrowser(wm: WindowManager, terminal: TerminalApp, nav: { o
     const i = t.closest<HTMLElement>("[data-go]")?.dataset.go;
     if (i !== undefined) open(SHORTCUTS[Number(i)][1]);
     if (t.closest('[data-act="relay"]')) nav.openSettings("network");
+    if (t.closest('[data-act="display"]')) {
+      const d = wm.get("display");
+      d?.show();
+      d?.focus();
+    }
   });
   return win;
 }

@@ -436,9 +436,16 @@ input:disabled { opacity: 0.5; }
 kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-3); font: 12px var(--mono); color: var(--fg); }
 .dock-browser { background: #2d6e93; }
 .dock-display { background: #3d4f73; }
+.alt-browser { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 4px; color: var(--fg-2); font-size: 13px; }
 
 /* Display: the guest's screen, scaled down to fit, never up */
-.display-body { position: relative; display: flex; align-items: center; justify-content: center; background: #000; overflow: hidden; }
+.display-body { display: flex; flex-direction: column; background: #000; overflow: hidden; }
+.display-bar { display: flex; align-items: center; gap: 12px; padding: 6px 10px; background: var(--surface-2, #171a20); border-bottom: 1px solid var(--line-2); }
+.seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; }
+.seg-btn { height: 26px; padding: 0 12px; border: 0; background: transparent; color: var(--fg-2); cursor: pointer; }
+.seg-btn + .seg-btn { border-left: 1px solid var(--line-2); }
+.seg-btn.on { background: var(--surface-3); color: var(--fg); }
+.display-screen { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .display-canvas { display: block; max-width: 100%; max-height: 100%; outline: none; cursor: default; }
 .display-canvas:focus-visible { box-shadow: 0 0 0 2px var(--accent, #4c8dff); }
 .display-msg { position: absolute; inset: auto 0; margin: 0; text-align: center; color: #9aa3b2; font-size: 13px; }

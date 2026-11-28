@@ -31,11 +31,21 @@ const EVDEV: Record<string, number> = {
 };
 
 export function createDisplay(wm: WindowManager, vm: Vm) {
-  const win = wm.create({ id: "display", title: "Display", icon: icons.display, width: 900, height: 720, minWidth: 420, minHeight: 360 });
+  // Sized to show the 1024x768 screen unscaled where it fits; the window manager shrinks it otherwise.
+  const win = wm.create({ id: "display", title: "Display", icon: icons.display, width: 1028, height: 846, minWidth: 420, minHeight: 360 });
   win.body.classList.add("display-body");
   win.body.innerHTML = `
-    <canvas class="display-canvas" width="1024" height="768" tabindex="0" aria-label="Guest screen"></canvas>
-    <p class="display-msg">The screen appears once the machine is running.</p>`;
+    <div class="display-bar">
+      <div class="seg" role="group" aria-label="Screen">
+        <button class="seg-btn on" data-vt="7" title="Ctrl+Alt+F7 in the guest">NetSurf</button>
+        <button class="seg-btn" data-vt="1" title="Ctrl+Alt+F1 in the guest">Console</button>
+      </div>
+      <span class="muted small">Click the screen to type into it.</span>
+    </div>
+    <div class="display-screen">
+      <canvas class="display-canvas" width="1024" height="768" tabindex="0" aria-label="Guest screen"></canvas>
+      <p class="display-msg">The screen appears once the machine is running.</p>
+    </div>`;
   const canvas = win.body.querySelector("canvas") as HTMLCanvasElement;
   const msg = win.body.querySelector(".display-msg") as HTMLElement;
   const ctx = canvas.getContext("2d", { alpha: false })!;
@@ -184,6 +194,18 @@ export function createDisplay(wm: WindowManager, vm: Vm) {
     push(BTN, e.button, 0);
   });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  // Switch the guest's virtual terminal: X with NetSurf on vt7, the root console on tty1. The
+  // host's own desktop usually takes Ctrl+Alt+Fn before the page sees it, hence the buttons.
+  const CTRL = 29, ALT = 56, F1 = 59;
+  win.body.querySelector(".seg")!.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-vt]");
+    if (!b || !attach()) return;
+    const fkey = F1 + Number(b.dataset.vt) - 1;
+    for (const [k, down] of [[CTRL, 1], [ALT, 1], [fkey, 1], [fkey, 0], [ALT, 0], [CTRL, 0]]) push(KEY, k, down);
+    for (const x of win.body.querySelectorAll(".seg-btn")) x.classList.toggle("on", x === b);
+    canvas.focus();
+  });
   canvas.addEventListener(
     "wheel",
     (e) => {
