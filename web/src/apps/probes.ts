@@ -75,8 +75,15 @@ export function createProbes(wm: WindowManager, terminal: TerminalApp, isRunning
     if (i !== undefined) terminal.type(TRY[Number(i)] + "\r");
   });
 
+  // Times come from the page, not the selftest: the guest's clock runs slow while it is busy (about
+  // half speed during the selftest), so its own numbers understate how long things take.
+  let startedAt = 0;
+  let lastAt = 0;
+  const short = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`);
+
   terminal.onLine((line) => {
     if (line.startsWith("== guest-selftest")) {
+      startedAt = lastAt = performance.now();
       reset();
       sum.textContent = "Running in the terminal…";
       delete sum.dataset.kind;
@@ -87,7 +94,9 @@ export function createProbes(wm: WindowManager, terminal: TerminalApp, isRunning
       const li = win.body.querySelector<HTMLElement>(`[data-check="${CSS.escape(m[2])}"]`);
       if (li) {
         li.dataset.state = m[1].toLowerCase();
-        li.querySelector(".check-time")!.textContent = `${m[3]}s`;
+        const now = performance.now();
+        li.querySelector(".check-time")!.textContent = short(startedAt ? Math.round((now - lastAt) / 1000) : Number(m[3]));
+        lastAt = now;
         // The useful part of the detail, shortened: "31 program types available, 1 not" etc.
         li.querySelector(".check-detail")!.textContent = m[4].replace(/; full output .*$/, "").replace(/\s*\(\/usr\/local\/lib\/ebpf-lab\/bpf\/.*\)$/, "");
         li.title = m[4];
@@ -96,7 +105,9 @@ export function createProbes(wm: WindowManager, terminal: TerminalApp, isRunning
     }
     const d = /SELFTEST DONE pass=(\d+) fail=(\d+) seconds=(\d+)/.exec(line);
     if (d) {
-      sum.textContent = d[2] === "0" ? `All ${d[1]} passed in ${d[3]} s` : `${d[2]} failed, ${d[1]} passed (${d[3]} s)`;
+      const took = short(startedAt ? Math.round((performance.now() - startedAt) / 1000) : Number(d[3]));
+      sum.textContent = d[2] === "0" ? `All ${d[1]} passed in ${took}` : `${d[2]} failed, ${d[1]} passed (${took})`;
+      startedAt = 0;
       sum.dataset.kind = d[2] === "0" ? "ok" : "error";
     }
   });

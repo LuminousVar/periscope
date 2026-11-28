@@ -5,6 +5,7 @@ import { mountBoot, mountDock, mountTopbar, toast } from "./desktop/shell";
 import { icons } from "./desktop/icons";
 import { createTerminal } from "./apps/terminal";
 import { createProbes } from "./apps/probes";
+import { createBrowser } from "./apps/browser";
 import { createAgent } from "./apps/agent";
 import { createDocs } from "./apps/docs";
 import { createSettings } from "./apps/settings";
@@ -86,9 +87,11 @@ async function main() {
   const settings = createSettings(wm, terminal, root, relayUrl);
   createAgent(wm, { openSettings: (s) => settings.open(s), openDoc: (slug, anchor) => docs.open(slug, anchor) }, relayHost);
   createSystem(wm, vm, relayHost);
+  createBrowser(wm, terminal, { openSettings: (s) => settings.open(s) }, !!relayUrl);
 
   mountDock(root, wm, [
     { id: "terminal", label: "Terminal", icon: icons.terminal },
+    { id: "browser", label: "Browser", icon: icons.globe },
     { id: "probes", label: "Probes", icon: icons.probes },
     { id: "agent", label: "EDR Agent", icon: icons.agent },
     { id: "docs", label: "Documentation", icon: icons.docs },

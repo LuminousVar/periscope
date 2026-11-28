@@ -421,6 +421,21 @@ input:disabled { opacity: 0.5; }
 .try-cmd:hover { border-color: var(--line-2); color: #fff; }
 .probes > p { margin: 10px 0 0; }
 
+/* Browser */
+.url-bar { display: flex; gap: 8px; }
+.url-msg { min-height: 16px; margin: 6px 0 0; color: var(--err); }
+.offline { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--fg-2); }
+.offline .btn { margin-left: auto; }
+.shortcuts { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.shortcuts li + li { border-top: 1px solid var(--line); }
+.shortcut { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 12px; border: 0; background: none; text-align: left; cursor: pointer; }
+.shortcut:hover { background: rgba(255, 255, 255, 0.04); }
+.keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 12px; }
+.keys dt { margin: 0; }
+.keys dd { margin: 0; color: var(--fg-2); }
+kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px; background: var(--surface-3); font: 12px var(--mono); color: var(--fg); }
+.dock-browser { background: #2d6e93; }
+
 /* Documentation */
 .docs .side { width: 236px; }
 .doc-item { flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 10px; }
