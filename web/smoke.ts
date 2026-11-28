@@ -55,18 +55,27 @@ try {
       code = 3;
       break;
     }
-    const status = await page.locator("#status").textContent();
-    if (status?.startsWith("Boot failed") || status?.includes("not cross-origin isolated")) {
-      console.log(`[${elapsed()}] page: ${status}`);
+    // VM state from the page (window.ebpfLab.vm), or from the boot card if the page stopped early.
+    const st: { phase: string; text: string } = await page.evaluate(() => {
+      const v = (window as any).ebpfLab?.vm?.status;
+      if (v) return { phase: v.phase, text: v.text };
+      return {
+        phase: document.querySelector(".boot")?.getAttribute("data-phase") ?? "",
+        text: document.querySelector(".boot-text")?.textContent ?? "",
+      };
+    });
+    if (st.phase === "error") {
+      console.log(`[${elapsed()}] page: ${st.text}`);
       code = 3;
       break;
     }
+    if (!marks.resumed && (st.phase === "session" || st.phase === "running")) marks.resumed = elapsed();
+    if (!marks.shellReady && st.phase === "running") marks.shellReady = elapsed();
     text = await page.evaluate(() => (window as any).ebpfLab?.dump() ?? "");
     const lines = text.split("\n").filter((l) => l.trim() !== "");
     for (const l of lines.slice(printed)) console.log(`[${elapsed()}] | ${l}`);
     if (lines.length > printed) lastChange = Date.now();
     printed = Math.max(printed, lines.length);
-    if (!marks.vmRunning && status?.startsWith("VM running")) marks.vmRunning = elapsed();
     if (!marks.firstOutput && lines.length > 0) marks.firstOutput = elapsed();
     if (!marks.selftestStart && text.includes("== guest-selftest")) marks.selftestStart = elapsed();
     const done = /SELFTEST DONE pass=(\d+) fail=(\d+) seconds=(\d+)/.exec(text);

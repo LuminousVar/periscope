@@ -215,10 +215,18 @@ In the browser:
    session: clock, 64 random bytes, a random hostname, the terminal size, and a MAC address if a
    relay is set.
 3. QEMU starts with `-incoming file:/pack/vm.state` and resumes the snapshot inside
-   `c2w-handshake`'s wait loop. The guest mounts 9p `wasi1`, reads `info`, sets the clock, credits
-   and reseeds the kernel RNG, regenerates `/etc/machine-id`, sets the hostname, brings up `eth0`
-   with DHCP if there is a MAC, mounts the page's FS read-only at `/mnt/host`, and starts a root
-   autologin console on `ttyS0`.
+   `c2w-session wait`, which mounts 9p `wasi1` until `info` appears. The handshake parses it with
+   bash builtins and runs one `c2w-session apply` process. That process sets the clock, credits
+   and reseeds the kernel RNG, writes a new `/etc/machine-id`, sets the hostname and ttyS0's window
+   size, and mounts the page's FS read-only at `/mnt/host`. The handshake then releases
+   `c2w-console` through a FIFO, and the console execs an interactive root bash with
+   `/etc/ebpf-lab/bashrc`. Networking, if a relay is set, comes up after that.
+4. `c2w-winsize` follows the browser terminal's size: the page writes `/.lab/winsize` in its FS
+   on every refit, and the guest applies it to ttyS0 with `stty`, which sends SIGWINCH.
+
+Why so few processes: after a resume QEMU's translation cache is empty, so every new guest process
+pays for translating its code again (seconds each in the browser). The handshake also prewarms the
+page cache before the snapshot, and the console skips getty, login and PAM for the same reason.
 
 Every session starts from the same snapshot, so the per-session RNG reseed and machine-id matter:
 without them every tab would share kernel RNG state and identity.
