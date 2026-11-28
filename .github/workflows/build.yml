@@ -1,0 +1,232 @@
+# Builds the browser VM (guest image -> patched c2w -> chunked dist/), smoke-tests it headless,
+# and deploys dist/ to Cloudflare Pages. Every action is pinned by commit SHA (VERSIONS.md).
+#
+# Repository settings this needs:
+#   secrets.CLOUDFLARE_API_TOKEN   token with "Cloudflare Pages: Edit" on the account
+#   secrets.CLOUDFLARE_ACCOUNT_ID  the account id
+#   vars.CF_PAGES_PROJECT          optional, Pages project name (default ebpf-wasm-sandbox)
+# Without the two secrets the deploy job is skipped with a warning; the dist artifact is still
+# uploaded, so the build can be run locally (README.md).
+#
+# Nothing here handles agent installers or tokens. They never enter the build (docs/GO_NO_GO.md).
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      smoke_test:
+        description: Run the headless boot smoke test
+        type: boolean
+        default: true
+      deploy:
+        description: Deploy to Cloudflare Pages (main only)
+        type: boolean
+        default: true
+      debug_image:
+        description: Kernel log level 7 on the console (c2w --debug-image), for boot debugging
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GUEST_IMAGE: ebpf-lab-guest:ci
+  BUN_VERSION: "1.4.0"
+  WRANGLER_VERSION: "4.162.0"
+  # Shape of the browser VM. Changing any of these changes the snapshot (vm.state).
+  VM_MEMORY_SIZE_MB: "1536"
+  VM_CORE_NUMS: "2"
+  ROOTFS_FREE_MB: "1024"
+  TB_SIZE: "384"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - name: Checkout (with the c2w submodule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /usr/lib/jvm \
+            /opt/microsoft /opt/google /usr/local/share/powershell /usr/local/julia*
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
+      - name: Apply patches to c2w
+        run: scripts/apply-patches.sh
+
+      - name: Set up Go (for building c2w)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: c2w/go.mod
+          cache: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Build c2w from the patched submodule
+        run: |
+          make -C c2w c2w PREFIX="$PWD/out/bin/"
+          ./out/bin/c2w --version
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Expose the Actions runtime to buildx (type=gha cache)
+        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+
+      - name: Build the guest image
+        run: |
+          docker buildx build -f guest/Dockerfile --load -t "$GUEST_IMAGE" \
+            --cache-from type=gha,scope=guest \
+            --cache-to type=gha,scope=guest,mode=max \
+            .
+          docker image ls "$GUEST_IMAGE"
+          df -h /
+
+      - name: Build the QEMU toolchains (cached, independent of the guest)
+        run: |
+          mkdir -p out/empty
+          common=(-f c2w/Dockerfile --build-context assets=c2w --platform linux/amd64
+                  --build-arg TARGETARCH=amd64 --build-arg TARGETPLATFORM=linux/amd64
+                  --output type=cacheonly)
+          docker buildx build "${common[@]}" --target qemu-emscripten-dev-amd64 \
+            --cache-from type=gha,scope=qemu-wasm --cache-to type=gha,scope=qemu-wasm,mode=max out/empty
+          df -h /
+          docker buildx build "${common[@]}" --target qemu-x86_64-native \
+            --cache-from type=gha,scope=qemu-native --cache-to type=gha,scope=qemu-native,mode=max out/empty
+          docker buildx build "${common[@]}" --target get-qemu-state-dev \
+            --cache-from type=gha,scope=qemu-native out/empty
+          df -h /
+
+      - name: Convert the guest image to a browser VM (c2w --to-js, GUEST_MODE=host)
+        run: |
+          debug=()
+          if [ "${{ inputs.debug_image }}" = "true" ]; then debug=(--debug-image); fi
+          ./out/bin/c2w --to-js "${debug[@]}" \
+            --dockerfile c2w/Dockerfile --assets c2w \
+            --build-arg GUEST_MODE=host --build-arg LOAD_MODE=raw \
+            --build-arg VM_MEMORY_SIZE_MB="$VM_MEMORY_SIZE_MB" --build-arg VM_CORE_NUMS="$VM_CORE_NUMS" \
+            --build-arg ROOTFS_FREE_MB="$ROOTFS_FREE_MB" --build-arg TB_SIZE="$TB_SIZE" \
+            --extra-flag=--cache-from=type=gha,scope=qemu-wasm \
+            --extra-flag=--cache-from=type=gha,scope=qemu-native \
+            "$GUEST_IMAGE" out/c2w/
+          ls -la out/c2w out/c2w/pack
+          df -h /
+
+      - name: Package dist/ (frontend, chunks, manifest)
+        run: |
+          (cd web && bun install --frozen-lockfile)
+          bun run web/build.ts --vm out/c2w --out dist
+          du -sh dist
+          ls dist dist/vm/*/ | head -40
+
+      - name: Upload dist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    if: github.event_name == 'push' || inputs.smoke_test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Download dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Install Playwright Chromium
+        run: |
+          cd web
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+
+      - name: Boot in headless Chromium and run guest-selftest
+        run: bun run web/smoke.ts --dir dist --timeout-min 60 --out smoke-report
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Smoke test"
+            echo '```'
+            cat smoke-report/timings.json 2>/dev/null || echo "no timings"
+            grep -E '^(PASS|FAIL) |SELFTEST DONE' smoke-report/terminal.txt 2>/dev/null || echo "no selftest output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload smoke report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-report
+          path: smoke-report
+          retention-days: 14
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Download dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CF_PAGES_PROJECT || 'ebpf-wasm-sandbox' }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; skipping deploy. The dist artifact is still available."
+            exit 0
+          fi
+          wrangler=(bunx "wrangler@${WRANGLER_VERSION}")
+          if ! "${wrangler[@]}" pages project list | grep -qw "$PROJECT"; then
+            "${wrangler[@]}" pages project create "$PROJECT" --production-branch main
+          fi
+          "${wrangler[@]}" pages deploy dist --project-name "$PROJECT" --branch main \
+            --commit-hash "$GITHUB_SHA" --commit-dirty=true
