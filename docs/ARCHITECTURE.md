@@ -136,14 +136,36 @@ The page finds the block through an exported function, `_qemu_web_display()`, an
 changed rectangle into a canvas, swapping QEMU's `x8r8g8b8` bytes into the canvas's RGBA order. It
 asks QEMU to refresh every 30 ms while the Display window is visible and every 3 seconds otherwise.
 
-In the guest, `vga=0x344` makes the kernel ask the VGA BIOS for a 1024×768×32 VESA mode while it
-boots. `simpledrm` turns that mode into a framebuffer and fbcon draws tty1 on it; a getty logs root
-in there before the snapshot. The virtio tablet reports absolute positions. Keys go in as Linux key
-codes, which QEMU maps to its own.
+Every pointer and button event gets its own input frame (`SYN`). Before that, a press and release
+that arrived within one 30 ms refresh shared a frame, and the guest saw only the final state, so
+quick clicks were lost.
 
-With the display in place, measured the same way as below: the screen shows 0.5 s after the window
-opens, the time to a shell didn't change, a keystroke still showed up in a median 12 ms in runs with
-and without the display, and `vm.state` grew by 4 MB.
+In the guest, `vga=0x344` makes the kernel ask the VGA BIOS for a 1024×768×32 VESA mode while it
+boots, and `consoleblank=0` keeps the console from blanking. `simpledrm` turns the mode into a
+framebuffer. fbcon draws tty1 on it, where a getty logs root in. On vt7, `periscope-x.service` runs
+Xorg (the modesetting driver without acceleration, GLX off, `-nocursor`, no blanking), the Matchbox
+window manager without title bars, and NetSurf, restarted if it exits. All of it starts before the
+snapshot: the handshake waits for the tty1 shell and for NetSurf to go idle before it prints the
+marker, so a session resumes with NetSurf already drawn. X admits root's clients by user id
+(`xhost +si:localuser:root`), because the auth cookie names the hostname, and that changes on every
+resume.
+
+Nothing in the guest uses OpenGL, so a dpkg exclude keeps Mesa's drivers and LLVM, which the X
+server's packages depend on, out of the image. That cuts the X and NetSurf layer from 348 MB to
+about 180 MB.
+
+Measured the same way as below:
+
+| | Before the display | With X and NetSurf |
+|---|---|---|
+| download | 262 MiB | 326 MiB |
+| `vm.state` | 170 MB | 241 MB |
+| guest memory in use after resume | | 195 MB of 960 (Xorg 18 MB, NetSurf 52 MB) |
+| shell ready | 13 to 15 s | 13 s |
+| screen shown after opening the window | | 0.5 s |
+
+A keystroke in the Terminal showed up in a median 12 ms in runs with and without the display. Page
+load times in NetSurf are in [USING.md](USING.md#display).
 
 ## Cross-origin isolation
 

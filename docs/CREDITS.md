@@ -31,5 +31,9 @@ fetched through [Lorem Picsum](https://picsum.photos) at 2560×1440 and stored w
 | [xterm-pty](https://github.com/mame/xterm-pty) | MIT |
 | [bpftrace](https://github.com/bpftrace/bpftrace), libbpf-tools, bpftool | Apache 2.0, LGPL/BSD, GPL 2.0 |
 | [w3m](https://github.com/tats/w3m) | MIT-style (w3m license) |
+| [NetSurf](https://www.netsurf-browser.org) | GPL 2.0 |
+| [X.Org server](https://www.x.org) | MIT/X11 |
+| [Matchbox window manager](https://git.yoctoproject.org/matchbox-window-manager/) | GPL 2.0 |
+| [DejaVu fonts](https://dejavu-fonts.github.io) | Bitstream Vera license, public domain changes |
 | [gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock), used by c2w-net in the relay | Apache 2.0 |
 | [Caddy](https://caddyserver.com) | Apache 2.0 |

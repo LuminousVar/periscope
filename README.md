@@ -10,7 +10,8 @@ an agent at runtime) isn't built yet. What works today:
 
 - a desktop in the page with a terminal, a text-mode web browser, an eBPF check runner, settings and
   documentation;
-- a Display window with the machine's screen (1024×768 VGA, keyboard and mouse);
+- a Display window with the machine's screen (1024×768 VGA, keyboard and mouse), running NetSurf, a
+  small graphical browser;
 - `guest-selftest`, which passes 13 of 13 checks in headless Chromium (tracepoint, kprobe, fentry and
   LSM programs load and attach; bpftrace sees an `execve`);
 - internet access through a relay you run yourself ([docs/RELAY.md](docs/RELAY.md)).

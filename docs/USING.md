@@ -35,22 +35,41 @@ pick a shortcut; the shortcuts are sites that read well as text, such as DuckDuc
 Wikipedia's mobile pages. In w3m, `U` opens another address, Tab moves between links, Enter follows
 one, `B` goes back and `q` then `y` quits.
 
-There's no graphical browser yet. Firefox and the Chromium-based browsers need more memory than the
-guest's 1 GiB and minutes to start under emulation. A lighter one on the Display window, described
-below, is the next step.
+For pages with pictures and layout there's NetSurf, a graphical browser, in the Display window
+described below. w3m is the faster of the two: it shows a page in a few seconds.
 
 Browsing needs a relay, described below.
 
 ## Display
 
-The Display window shows the machine's screen: QEMU's VGA card at 1024×768, with a console on tty1
-that's already logged in as root. Click the screen to type there. The mouse works as well, as an
-absolute pointer, though the text console has no use for it. For now nothing graphical is installed
-in the guest.
+The Display window shows the machine's screen, QEMU's VGA card at 1024×768. It opens on NetSurf, a
+small graphical browser with its own HTML and CSS engine, running on X. Click the screen to use it
+with the mouse and keyboard. The two buttons above the screen switch between NetSurf and a text
+console on tty1 that's logged in as root (they send Ctrl+Alt+F7 and Ctrl+Alt+F1, which your own
+desktop would otherwise catch).
+
+NetSurf is slow here, because it lays out and draws every page on the emulated CPU. Measured in
+headless Chromium through a relay, from the click to a finished page:
+
+| Page | Time |
+|---|---|
+| text.npr.org | 15 to 20 s |
+| a DuckDuckGo Lite search | 20 to 30 s |
+| lite.cnn.com | 20 to 30 s |
+| news.ycombinator.com | 30 to 45 s |
+| Wikipedia's main page | more than 2 minutes |
+
+Fetching the same pages with `curl` in the guest takes 2 to 3 seconds, so nearly all of that time is
+NetSurf's own work. The "Done (8.6s)" NetSurf shows in its status bar uses the guest's clock, which
+falls behind while the machine is busy, and reads well under the real time. NetSurf runs only a
+little JavaScript, so pages built on it won't work. With JavaScript turned off, the Wikipedia page
+was still loading after 2 minutes, as it was with JavaScript on.
+
+If you close NetSurf it starts again by itself and is back within a minute.
 
 Keys are sent by their position on the keyboard, so the guest reads them with a US layout, whatever
 layout your computer uses. Shortcuts your browser keeps for itself, such as Ctrl+W, don't reach the
-guest.
+guest. X draws no pointer of its own: the pointer you see is your browser's.
 
 While the window is closed, QEMU looks at the screen every 3 seconds instead of every 30 ms, so a
 closed Display costs next to nothing.

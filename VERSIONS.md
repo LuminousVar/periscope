@@ -33,6 +33,12 @@ as upstream to keep the patch small.
 | libbpf-tools | `0.29.1+ds-1ubuntu7` | `guest/Dockerfile` |
 | systemd | `255.4-1ubuntu8.19` | `guest/Dockerfile` |
 | w3m | `0.5.3+git20230121-2ubuntu5` (from the APT snapshot) | `guest/Dockerfile` |
+| X.Org server (`xserver-xorg-core`) | `2:21.1.12-1ubuntu1.9` (from the APT snapshot) | `guest/Dockerfile` |
+| `xserver-xorg-input-libinput` | `1.4.0-1ubuntu24.04.1` (from the APT snapshot) | `guest/Dockerfile` |
+| xinit, x11-xserver-utils | `1.4.1-0ubuntu5`, `7.7+10build2` (from the APT snapshot) | `guest/Dockerfile` |
+| matchbox-window-manager | `1.2.2+git20200512-1build1` (from the APT snapshot) | `guest/Dockerfile` |
+| NetSurf (`netsurf-gtk`) | `3.11-1build5` (from the APT snapshot) | `guest/Dockerfile` |
+| fonts-dejavu-core | `2.37-8` (from the APT snapshot) | `guest/Dockerfile` |
 | clang / libbpf-dev (build stage only, for the hook-matrix objects) | from the same APT snapshot | `guest/Dockerfile` |
 
 ## Web
