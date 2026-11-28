@@ -20,5 +20,11 @@
 /manifest.json
   Cache-Control: no-cache
 
+/wallpapers/*
+  Cache-Control: public, max-age=604800
+
+/docs/*
+  Cache-Control: no-cache
+
 /index.html
   Cache-Control: no-cache

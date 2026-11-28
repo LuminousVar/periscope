@@ -25,6 +25,7 @@ const TYPES: Record<string, string> = {
   ".map": "application/json; charset=utf-8",
   ".part": "application/octet-stream",
   ".svg": "image/svg+xml",
+  ".webp": "image/webp",
 };
 
 function headersFor(path: string): Headers {
