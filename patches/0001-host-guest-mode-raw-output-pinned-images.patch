@@ -1,6 +1,6 @@
-From ea6e9fb40803d89e83f2f632199265e857b4525b Mon Sep 17 00:00:00 2001
+From 53d606f7499925d8c0e4573de0d624fbb1806796 Mon Sep 17 00:00:00 2001
 From: ebpf-wasm-sandbox <ebpf-wasm-sandbox@users.noreply.github.com>
-Date: Sat, 28 Nov 2026 16:39:05 +0700
+Date: Sat, 28 Nov 2026 18:25:23 +0700
 Subject: [PATCH] ebpf-wasm-sandbox: host guest mode, raw output, pinned base 
  images
 
@@ -22,14 +22,17 @@ Subject: [PATCH] ebpf-wasm-sandbox: host guest mode, raw output, pinned base
 
 Default behaviour (GUEST_MODE=container, LOAD_MODE=single) is unchanged
 apart from the digest pins and the npm replacement.
+- host mode: refuse VM_MEMORY_SIZE_MB + TB_SIZE above 1536 MiB. Emscripten's
+  libffi glue uses signed shifts on pointers, so QEMU-Wasm corrupts helper
+  calls once its heap crosses 2 GiB.
 ---
- Dockerfile                                 | 141 ++++++++++++++++-----
+ Dockerfile                                 | 150 ++++++++++++++++-----
  config/qemu/args-x86_64-host.json.template |  13 ++
- 2 files changed, 121 insertions(+), 33 deletions(-)
+ 2 files changed, 130 insertions(+), 33 deletions(-)
  create mode 100644 config/qemu/args-x86_64-host.json.template
 
 diff --git a/Dockerfile b/Dockerfile
-index 390abf4..38b838d 100644
+index 390abf4..f2c91da 100644
 --- a/Dockerfile
 +++ b/Dockerfile
 @@ -10,6 +10,29 @@ ARG EMSDK_VERSION_QEMU=4.0.10
@@ -213,7 +216,7 @@ index 390abf4..38b838d 100644
  ENV XTERM_PTY_CFLAGS="-lemscripten-pty.js -Wno-unused-command-line-argument"
  
  FROM linux-riscv64-dev-common AS linux-riscv64-config-dev-qemu
-@@ -744,24 +772,30 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
+@@ -744,24 +772,39 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
      --mount=type=cache,target=/go/pkg/mod \
      go build -o /out/get-qemu-state ./cmd/get-qemu-state
  
@@ -229,8 +232,17 @@ index 390abf4..38b838d 100644
  RUN apt-get update && apt-get install -y gettext-base && mkdir /out
 -COPY --link --from=assets /config/qemu/args-x86_64.json.template /args.json.template
 +COPY --link --from=assets /config/qemu/ /qemu-config/
++# ebpf-wasm-sandbox: emscripten's libffi glue (ffi_call_js) does pointer math with signed shifts, so
++# QEMU-Wasm breaks (corrupt helper arguments, then "Cannot convert undefined to a BigInt") once its
++# heap crosses 2 GiB. Guest RAM and the TCG cache are the bulk of that heap; keep their sum low.
 +RUN TEMPLATE=args-x86_64.json.template ; \
-+    if test "${GUEST_MODE}" = "host" ; then TEMPLATE=args-x86_64-host.json.template ; fi && \
++    if test "${GUEST_MODE}" = "host" ; then \
++      TEMPLATE=args-x86_64-host.json.template ; \
++      if test "$(( VM_MEMORY_SIZE_MB + TB_SIZE ))" -gt 1536 ; then \
++        echo "VM_MEMORY_SIZE_MB + TB_SIZE = $(( VM_MEMORY_SIZE_MB + TB_SIZE )) MiB; above 1536 MiB QEMU-Wasm's heap crosses 2 GiB and libffi corrupts helper calls" ; \
++        exit 1 ; \
++      fi ; \
++    fi && \
 +    cp "/qemu-config/${TEMPLATE}" /args.json.template
  RUN MIGRATION_FLAGS= ; \
      if test "${QEMU_MIGRATION}" = "true"  ; then \
@@ -249,7 +261,7 @@ index 390abf4..38b838d 100644
  ARG LINUX_LOGLEVEL
  ARG VM_MEMORY_SIZE_MB
  ARG VM_CORE_NUMS
-@@ -778,7 +812,7 @@ RUN echo "Module['arguments'] =" > /out/arg-module.js
+@@ -778,7 +821,7 @@ RUN echo "Module['arguments'] =" > /out/arg-module.js
  RUN cat /out/args.json >> /out/arg-module.js
  RUN echo ";" >> /out/arg-module.js
  
@@ -258,7 +270,7 @@ index 390abf4..38b838d 100644
  ARG LINUX_LOGLEVEL
  ARG VM_MEMORY_SIZE_MB
  ARG VM_CORE_NUMS
-@@ -795,20 +829,50 @@ RUN echo "Module['arguments'] =" > /out/arg-module.js
+@@ -795,20 +838,50 @@ RUN echo "Module['arguments'] =" > /out/arg-module.js
  RUN cat /out/args.json >> /out/arg-module.js
  RUN echo ";" >> /out/arg-module.js
  
@@ -313,7 +325,7 @@ index 390abf4..38b838d 100644
  RUN cp /qemu/pc-bios/bios-256k.bin /pack/
  RUN cp /qemu/pc-bios/kvmvapic.bin /pack/
  RUN cp /qemu/pc-bios/linuxboot_dma.bin /pack/
-@@ -820,7 +884,8 @@ COPY --link --from=qemu-config-dev-amd64 /out/args-before-cp.json /
+@@ -820,7 +893,8 @@ COPY --link --from=qemu-config-dev-amd64 /out/args-before-cp.json /
  RUN mkdir -p /tmp/wasi0 /tmp/wasi1
  WORKDIR /qemu/build/
  ARG QEMU_MIGRATION
@@ -323,7 +335,7 @@ index 390abf4..38b838d 100644
  
  FROM qemu-native-dev AS qemu-aarch64-pack
  WORKDIR /qemu/build/
-@@ -861,13 +926,17 @@ WORKDIR /qemu/build/
+@@ -861,13 +935,17 @@ WORKDIR /qemu/build/
  ARG QEMU_MIGRATION
  RUN if test "${QEMU_MIGRATION}" = "true"  ; then /get-qemu-state -output=/pack/vm.state --args-json=/args-before-cp.json ./qemu-system-riscv64 ; fi
  
@@ -343,7 +355,7 @@ index 390abf4..38b838d 100644
  COPY --from=qemu-x86_64-pack /pack /pack
  RUN if test "${LOAD_MODE}" = "single" ; then \
        /emsdk/upstream/emscripten/tools/file_packager.py qemu-system-x86_64.data --preload /pack > load.js ; \
-@@ -889,11 +958,17 @@ COPY --link --from=qemu-emscripten-dev-amd64 /qemu/build/qemu-system-x86_64.wasm
+@@ -889,11 +967,17 @@ COPY --link --from=qemu-emscripten-dev-amd64 /qemu/build/qemu-system-x86_64.wasm
  COPY --link --from=qemu-config-dev-amd64 /out/arg-module.js /
  
  FROM js-qemu-amd64-base AS js-qemu-amd64-single

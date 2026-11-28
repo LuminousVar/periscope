@@ -41,10 +41,11 @@ env:
   BUN_VERSION: "1.4.0"
   WRANGLER_VERSION: "4.162.0"
   # Shape of the browser VM. Changing any of these changes the snapshot (vm.state).
-  VM_MEMORY_SIZE_MB: "1536"
+  # Guest RAM + TCG cache must stay <= 1536 MiB: QEMU-Wasm breaks above a 2 GiB heap (GO_NO_GO.md B4).
+  VM_MEMORY_SIZE_MB: "1024"
   VM_CORE_NUMS: "2"
   ROOTFS_FREE_MB: "1024"
-  TB_SIZE: "384"
+  TB_SIZE: "256"
 
 jobs:
   build:
