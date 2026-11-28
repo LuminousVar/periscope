@@ -13,9 +13,9 @@ ARG KPKG=6.8.0-151.151
 ARG KERNEL_CMDLINE_LSM=lsm=landlock,lockdown,yama,integrity,apparmor,bpf
 
 # ---------------------------------------------------------------------------------------------
-# Small BPF objects for the hook matrix in guest-selftest (tracepoint, kprobe, fentry, LSM).
-# Compiled here so the guest needs no clang.
-FROM ${UBUNTU_IMAGE} AS bpf-objs
+# Build stage: small BPF objects for the hook matrix in guest-selftest (tracepoint, kprobe, fentry,
+# LSM) and the c2w-reseed helper. Compiled here so the guest needs no compiler.
+FROM ${UBUNTU_IMAGE} AS lab-build
 ARG APT_SNAPSHOT
 ENV DEBIAN_FRONTEND=noninteractive
 RUN set -eux; \
@@ -23,14 +23,16 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends ca-certificates; \
     echo "APT::Snapshot \"${APT_SNAPSHOT}\";" > /etc/apt/apt.conf.d/50snapshot; \
     apt-get update; \
-    apt-get install -y --no-install-recommends clang llvm libbpf-dev linux-libc-dev; \
+    apt-get install -y --no-install-recommends clang llvm libbpf-dev linux-libc-dev libc6-dev; \
     rm -rf /var/lib/apt/lists/*
-COPY guest/bpf/ /src/
-RUN set -eux; mkdir -p /out; cd /src; \
+COPY guest/bpf/ /src/bpf/
+COPY guest/tools/ /src/tools/
+RUN set -eux; mkdir -p /out/bpf /out/bin; cd /src/bpf; \
     for f in *.bpf.c; do \
-      clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I/usr/include/x86_64-linux-gnu -c "$f" -o "/out/${f%.c}.o"; \
+      clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I/usr/include/x86_64-linux-gnu -c "$f" -o "/out/bpf/${f%.c}.o"; \
     done; \
-    ls -la /out
+    clang -O2 -Wall -Werror -o /out/bin/c2w-reseed /src/tools/c2w-reseed.c; \
+    ls -la /out/bpf /out/bin
 
 # ---------------------------------------------------------------------------------------------
 FROM ${UBUNTU_IMAGE}
@@ -64,14 +66,16 @@ RUN /usr/local/share/ebpf-lab/kernel/verify-config.sh \
       --required /usr/local/share/ebpf-lab/kernel/required.config \
       --cmdline "${KERNEL_CMDLINE_LSM}"
 
-COPY --from=bpf-objs /out/ /usr/local/lib/ebpf-lab/bpf/
+COPY --from=lab-build /out/bpf/ /usr/local/lib/ebpf-lab/bpf/
+COPY --from=lab-build /out/bin/c2w-reseed /usr/local/libexec/c2w-reseed
 COPY scripts/guest-selftest.sh /usr/local/bin/guest-selftest
 COPY guest/rootfs/ /
 
 RUN set -eux; \
-    chmod 0755 /usr/local/bin/guest-selftest /usr/local/libexec/c2w-handshake /usr/local/libexec/c2w-console; \
+    chmod 0755 /usr/local/bin/guest-selftest /usr/local/libexec/c2w-*; \
     systemctl set-default multi-user.target; \
-    systemctl enable c2w-handshake.service systemd-networkd.service systemd-resolved.service; \
+    systemctl enable c2w-handshake.service c2w-console.service c2w-winsize.service \
+      systemd-networkd.service systemd-resolved.service; \
     systemctl mask \
       serial-getty@ttyS0.service getty@tty1.service console-getty.service \
       systemd-firstboot.service systemd-networkd-wait-online.service systemd-timesyncd.service \

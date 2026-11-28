@@ -1,14 +1,17 @@
 [Unit]
-Description=c2w browser console (root autologin on ttyS0)
-After=c2w-handshake.service
+Description=c2w browser console (root shell on ttyS0)
+# After the target too: a target is otherwise ordered after the units it wants, which would make
+# a cycle with c2w-handshake (itself after multi-user.target).
+After=multi-user.target c2w-handshake.service
 ConditionPathExists=/dev/ttyS0
 
 [Service]
-Type=idle
+Type=simple
 ExecStart=/usr/local/libexec/c2w-console
 Restart=always
 RestartSec=0
-UtmpIdentifier=ttyS0
+Environment=TERM=xterm-256color HOME=/root USER=root LOGNAME=root SHELL=/bin/bash
+WorkingDirectory=/root
 StandardInput=tty
 StandardOutput=tty
 StandardError=tty
@@ -18,3 +21,6 @@ TTYVHangup=yes
 KillMode=process
 IgnoreSIGPIPE=no
 SendSIGHUP=yes
+
+[Install]
+WantedBy=multi-user.target

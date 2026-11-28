@@ -1,0 +1,14 @@
+[Unit]
+Description=c2w terminal size sync (browser terminal -> ttyS0)
+# After the target too: a target is otherwise ordered after the units it wants, which would make
+# a cycle with c2w-handshake (itself after multi-user.target).
+After=multi-user.target c2w-handshake.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/c2w-winsize
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

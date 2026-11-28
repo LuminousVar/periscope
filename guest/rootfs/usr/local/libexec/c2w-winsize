@@ -1,0 +1,25 @@
+#!/bin/bash
+# Keeps ttyS0's window size in step with the browser terminal. A serial line has no way to carry
+# a window size, so the page writes "<cols> <rows>" to /.lab/winsize in its own FS, which the
+# guest sees read-only at /mnt/host/.lab/winsize. On a change, stty sets the size and the kernel
+# sends SIGWINCH to the foreground job, so full-screen programs (less, top, vim) redraw.
+set -u
+f=/mnt/host/.lab/winsize
+nap=/run/c2w/winsize.nap
+mkdir -p /run/c2w
+[ -p "$nap" ] || mkfifo -m 0600 "$nap"
+exec {fd}<>"$nap"   # read -t on an empty FIFO is a one-second sleep with no extra process
+
+until [ -e /run/c2w/ready ]; do read -r -t 1 -u "$fd" _ ; done
+
+last=""
+while :; do
+  read -r -t 1 -u "$fd" _
+  [ -r "$f" ] || continue
+  read -r cur < "$f" 2>/dev/null || continue
+  [ "$cur" = "$last" ] && continue
+  if [[ "$cur" =~ ^([0-9]{1,3})\ ([0-9]{1,3})$ ]]; then
+    stty -F /dev/ttyS0 cols "${BASH_REMATCH[1]}" rows "${BASH_REMATCH[2]}" 2>/dev/null || true
+  fi
+  last="$cur"
+done
