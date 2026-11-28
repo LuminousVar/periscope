@@ -12,7 +12,9 @@ exec {fd}<>"$nap"   # read -t on an empty FIFO is a one-second sleep with no ext
 
 until [ -e /run/c2w/ready ]; do read -r -t 1 -u "$fd" _ ; done
 
+# c2w-session already applied the page's initial size; only follow changes from here on.
 last=""
+[ -r "$f" ] && read -r last < "$f" 2>/dev/null
 while :; do
   read -r -t 1 -u "$fd" _
   [ -r "$f" ] || continue

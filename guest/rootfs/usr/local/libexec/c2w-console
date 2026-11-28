@@ -1,27 +1,26 @@
 #!/bin/bash
 # The browser terminal on ttyS0: wait until c2w-handshake has applied the session, run the
-# optional autorun, then a root login shell. There is no getty or login(1) on purpose: a PAM
-# login session (pam_systemd, logind, motd scripts) costs many seconds under emulation, and this
-# console is root-only anyway.
+# optional autorun, then an interactive root shell.
+#
+# No getty or login(1): a PAM login session (pam_systemd, logind, motd scripts) costs many
+# seconds under emulation, and this console is root-only anyway. The shell reads
+# /etc/ebpf-lab/bashrc instead of the usual profile chain, because that chain starts several
+# helper processes (dircolors, lesspipe, locale checks) and each one is slow right after the
+# snapshot resumes. `bash -l` still gives the stock Ubuntu setup.
 ready=/run/c2w/ready
 fifo=/run/c2w/ready.fifo
-mkdir -p /run/c2w
+[ -d /run/c2w ] || mkdir -p /run/c2w
 [ -p "$fifo" ] || mkfifo -m 0600 "$fifo" 2>/dev/null || true
 # At build time this read blocks until the snapshot; in the browser, until the handshake is done.
 [ -e "$ready" ] || read -r _ < "$fifo"
 
-if [ -f /run/c2w/size ]; then
-  read -r cols rows < /run/c2w/size
-  stty cols "$cols" rows "$rows" 2>/dev/null || true
-fi
-
 if [ -f /run/c2w/autorun ]; then
-  what="$(< /run/c2w/autorun)"
+  read -r what < /run/c2w/autorun
   rm -f /run/c2w/autorun
   case "$what" in
     selftest) /usr/local/bin/guest-selftest || true ;;
   esac
 fi
 
-cd /root || cd /
-exec /bin/bash -l
+cd /root 2>/dev/null || cd /
+exec /bin/bash --rcfile /etc/ebpf-lab/bashrc -i

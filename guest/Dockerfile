@@ -14,7 +14,7 @@ ARG KERNEL_CMDLINE_LSM=lsm=landlock,lockdown,yama,integrity,apparmor,bpf
 
 # ---------------------------------------------------------------------------------------------
 # Build stage: small BPF objects for the hook matrix in guest-selftest (tracepoint, kprobe, fentry,
-# LSM) and the c2w-reseed helper. Compiled here so the guest needs no compiler.
+# LSM) and the c2w-session helper. Compiled here so the guest needs no compiler.
 FROM ${UBUNTU_IMAGE} AS lab-build
 ARG APT_SNAPSHOT
 ENV DEBIAN_FRONTEND=noninteractive
@@ -31,7 +31,7 @@ RUN set -eux; mkdir -p /out/bpf /out/bin; cd /src/bpf; \
     for f in *.bpf.c; do \
       clang -O2 -g -target bpf -D__TARGET_ARCH_x86 -I/usr/include/x86_64-linux-gnu -c "$f" -o "/out/bpf/${f%.c}.o"; \
     done; \
-    clang -O2 -Wall -Werror -o /out/bin/c2w-reseed /src/tools/c2w-reseed.c; \
+    clang -O2 -Wall -Werror -o /out/bin/c2w-session /src/tools/c2w-session.c; \
     ls -la /out/bpf /out/bin
 
 # ---------------------------------------------------------------------------------------------
@@ -67,7 +67,7 @@ RUN /usr/local/share/ebpf-lab/kernel/verify-config.sh \
       --cmdline "${KERNEL_CMDLINE_LSM}"
 
 COPY --from=lab-build /out/bpf/ /usr/local/lib/ebpf-lab/bpf/
-COPY --from=lab-build /out/bin/c2w-reseed /usr/local/libexec/c2w-reseed
+COPY --from=lab-build /out/bin/c2w-session /usr/local/libexec/c2w-session
 COPY scripts/guest-selftest.sh /usr/local/bin/guest-selftest
 COPY guest/rootfs/ /
 
@@ -82,4 +82,6 @@ RUN set -eux; \
       apt-daily.timer apt-daily-upgrade.timer motd-news.timer dpkg-db-backup.timer \
       e2scrub_all.timer fstrim.timer; \
     systemd-machine-id-setup; \
+    TERM=xterm-256color dircolors -b > /etc/ebpf-lab/ls-colors; \
+    grep -q "^LS_COLORS='.*:di=" /etc/ebpf-lab/ls-colors; \
     printf 'kernel=%s\napt_snapshot=%s\n' "${KVER}" "${APT_SNAPSHOT}" > /etc/ebpf-lab/build-info

@@ -3,12 +3,12 @@
 #
 # At image build time c2w boots this VM once in native QEMU and saves a snapshot (vm.state) as
 # soon as the marker below shows up on the serial console. Every browser session resumes from that
-# snapshot inside the loop that waits for /mnt/wasi1/info, a file only the page provides. The
-# script then applies that session's settings and releases the console (c2w-console.service).
+# snapshot inside `c2w-session wait`, which returns once the page's /pack/info is visible. The
+# session settings are then applied and the console (c2w-console.service) is released.
 #
-# Everything after the resume runs under full-system emulation, where each new process costs a
-# lot, so this path uses bash builtins and a few small binaries that are prewarmed in the
-# snapshot.
+# After the resume, QEMU's translation cache is empty and every new process costs seconds, so
+# that path is bash builtins plus one c2w-session process. Networking, when asked for, comes up
+# after the console is released.
 #
 # Keys in info, one "key: value" per line (c2w's own t: and n:, plus ours):
 #   t: <unix seconds>    set the clock
@@ -46,19 +46,18 @@ zero_free_ram() {
   echo 3 > /proc/sys/vm/drop_caches
 }
 
-# Then read what the first commands after the resume need into the page cache, so the shell and
-# the selftest start without waiting on the (emulated) disk. A few tens of MB in vm.state.
+# Then read what the first commands after the resume need into the page cache, so they start
+# without waiting on the (emulated) disk. A few tens of MB in vm.state.
 prewarm() {
   local bins=(
-    /bin/bash /usr/bin/stty /usr/bin/date /usr/bin/hostname /usr/bin/sed /usr/bin/grep
-    /usr/bin/cat /usr/bin/ls /usr/bin/id /usr/bin/uname /usr/bin/mount /usr/bin/mountpoint
-    /usr/bin/timeout /usr/bin/od /usr/bin/head /usr/bin/tail /usr/bin/tr /usr/bin/awk
-    /usr/bin/xargs /usr/bin/stat /usr/bin/nproc /usr/bin/ps /usr/bin/less /usr/bin/dircolors
-    /usr/bin/lesspipe /usr/bin/clear /usr/sbin/ip /usr/sbin/bpftool
-    /usr/lib/linux-tools/*/bpftool /usr/local/bin/* /usr/local/libexec/*
+    /bin/bash /usr/bin/stty /usr/bin/grep /usr/bin/cat /usr/bin/ls /usr/bin/id /usr/bin/uname
+    /usr/bin/mount /usr/bin/mountpoint /usr/bin/od /usr/bin/head /usr/bin/tail /usr/bin/tr
+    /usr/bin/awk /usr/bin/xargs /usr/bin/stat /usr/bin/nproc /usr/bin/ps /usr/bin/less
+    /usr/bin/clear /usr/sbin/ip /usr/sbin/bpftool /usr/lib/linux-tools/*/bpftool
+    /usr/local/bin/* /usr/local/libexec/*
   )
   local f
-  for f in "${bins[@]}" /etc/profile /etc/bash.bashrc /etc/profile.d/* /root/.bashrc /root/.profile \
+  for f in "${bins[@]}" /etc/ebpf-lab/* /etc/environment /etc/hosts \
            /usr/local/share/ebpf-lab/kernel/* /usr/local/lib/ebpf-lab/bpf/* /boot/config-"$(uname -r)" \
            /usr/share/terminfo/x/xterm-256color /usr/lib/terminfo/x/xterm-256color; do
     [ -f "$f" ] && cat "$f" > /dev/null
@@ -73,19 +72,9 @@ prewarm
 echo "marker $(date -u +%FT%TZ)"
 printf '==========' > /dev/ttyS0
 
-# Build time: the snapshot is taken during this loop and the VM is stopped.
-# Browser: the page has written /pack/info, so the mount finds it.
-# 9p blocks migration while mounted, so mount only briefly (same pattern as c2w's init).
-while :; do
-  sleep 0.5
-  if mount -t 9p -o trans=virtio,version=9p2000.L wasi1 /mnt/wasi1 2>/dev/null; then
-    [ -f /mnt/wasi1/info ] && break
-    umount /mnt/wasi1 || true
-  fi
-done
-echo "resumed $(date -u +%FT%TZ)"
+/usr/local/libexec/c2w-session wait
+echo "resumed (guest clock not yet set)"
 
-info=/mnt/wasi1/info
 declare -A kv=()
 envs=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -94,54 +83,43 @@ while IFS= read -r line || [ -n "$line" ]; do
   value="${line#*:}"
   value="${value#"${value%%[![:space:]]*}"}"
   if [ "$key" = env ]; then envs+=("$value"); else kv[$key]="$value"; fi
-done < "$info"
+done < /mnt/wasi1/info
 
-if [[ "${kv[t]:-}" =~ ^[0-9]+$ ]]; then
-  date -u -s "@${kv[t]}" >/dev/null && echo "clock set"
-fi
-
-if [[ "${kv[r]:-}" =~ ^([0-9a-f]{2}){16,256}$ ]]; then
-  /usr/local/libexec/c2w-reseed "${kv[r]}" && echo "rng reseeded"
-else
-  echo "no usable r: line, RNG keeps the snapshot state"
-fi
-
-# New machine identity per session (the snapshot is shared by every session). After the reseed.
-id="$(od -An -N16 -tx1 /dev/urandom)"
-id="${id//[[:space:]]/}"
-if [ "${#id}" -eq 32 ]; then
-  echo "$id" > /etc/machine-id && echo "machine-id regenerated"
-fi
-
+args=(apply --host-share)
+[[ "${kv[t]:-}" =~ ^[0-9]+$ ]] && args+=(--time "${kv[t]}")
+[[ "${kv[r]:-}" =~ ^([0-9a-f]{2}){16,256}$ ]] && args+=(--rng "${kv[r]}")
 h="${kv[h]:-}"
-if [[ "$h" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; then
-  hostname "$h"
-  echo "$h" > /etc/hostname
-  sed -i "s/^127\.0\.1\.1.*/127.0.1.1\t$h/" /etc/hosts
-  echo "hostname $h"
+[[ "$h" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] && args+=(--hostname "$h")
+if [[ "${kv[s]:-}" =~ ^([0-9]{1,3})\ ([0-9]{1,3})$ ]]; then
+  args+=(--winsize "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")
+fi
+/usr/local/libexec/c2w-session "${args[@]}"
+
+# /etc/hosts with builtins only
+if [ -n "$h" ] && [[ "$h" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; then
+  hosts=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" == 127.0.1.1* ]] && line=$'127.0.1.1\t'"$h"
+    hosts+="$line"$'\n'
+  done < /etc/hosts
+  printf '%s' "$hosts" > /etc/hosts
 fi
 
-if [[ "${kv[s]:-}" =~ ^[0-9]{1,3}\ [0-9]{1,3}$ ]]; then
-  echo "${kv[s]}" > /run/c2w/size
-fi
-
-if [ "${kv[x]:-}" = "selftest" ]; then
-  echo selftest > /run/c2w/autorun
-fi
+[ "${kv[x]:-}" = "selftest" ] && echo selftest > /run/c2w/autorun
 
 for e in "${envs[@]}"; do
   [[ "$e" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && echo "$e" >> /etc/environment
 done
 
-# The page's emscripten FS, read-only: the terminal size (/.lab/winsize) and, in Phase 3,
-# runtime-only files.
-mount -t 9p -o trans=virtio,version=9p2000.L,ro wasi0 /mnt/host || echo "wasi0 mount failed"
-
-# Release the console now; networking (if any) comes up behind the prompt.
-touch /run/c2w/ready
-[ -p /run/c2w/ready.fifo ] || mkfifo -m 0600 /run/c2w/ready.fifo 2>/dev/null || true
-timeout 5 bash -c 'echo go > /run/c2w/ready.fifo' || true
-echo "console released $(date -u +%FT%TZ)"
+# Release the console. Opening the FIFO read-write never blocks, so a console that is not
+# waiting (it checks the flag file first) cannot hang this script.
+: > /run/c2w/ready
+if [ -p /run/c2w/ready.fifo ]; then
+  exec {w}<>/run/c2w/ready.fifo
+  echo go >&"$w"
+  exec {w}>&-
+fi
+printf 'console released %(%FT%TZ)T\n' -1
 
 mac="${kv[n]:-}"
 if [[ "$mac" =~ ^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$ ]]; then
@@ -156,4 +134,4 @@ if [[ "$mac" =~ ^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$ ]]; then
 else
   echo "no network for this session"
 fi
-echo "done $(date -u +%FT%TZ)"
+printf 'done %(%FT%TZ)T\n' -1

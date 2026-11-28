@@ -1,0 +1,34 @@
+# Interactive setup for the browser console. Builtins only: every new process is slow right after
+# the snapshot resumes, so nothing here starts one. LS_COLORS comes from `dircolors -b`, run when
+# the image was built. `bash -l` gives the stock Ubuntu profile if you want it.
+
+# /etc/environment (KEY=VALUE lines; the page may add some, e.g. a proxy)
+if [ -r /etc/environment ]; then
+  while IFS= read -r __l || [ -n "$__l" ]; do
+    [[ "$__l" =~ ^([A-Za-z_][A-Za-z0-9_]*)=\"?([^\"]*)\"?$ ]] && export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"
+  done < /etc/environment
+  unset __l
+fi
+export LANG="${LANG:-C.UTF-8}" PAGER="${PAGER:-less}" LESS="${LESS:--R}"
+[ -r /etc/ebpf-lab/ls-colors ] && . /etc/ebpf-lab/ls-colors
+
+HISTFILE=/root/.bash_history
+HISTSIZE=5000
+HISTCONTROL=ignoreboth
+shopt -s histappend checkwinsize
+
+alias ls='ls --color=auto'
+alias ll='ls -alF'
+alias la='ls -A'
+alias grep='grep --color=auto'
+
+PS1='\[\e[1;32m\]\u@\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
+# Window title "user@host: dir" (OSC 0). The page shows it on the Terminal window, and the first
+# one tells the page that the shell is ready.
+PROMPT_COMMAND='printf "\033]0;%s@%s: %s\007" "${USER:-root}" "${HOSTNAME%%.*}" "${PWD/#$HOME/\~}"'
+
+if [ -z "${EBPF_LAB_BANNER_SHOWN:-}" ] && [ -r /etc/ebpf-lab/banner ]; then
+  export EBPF_LAB_BANNER_SHOWN=1
+  while IFS= read -r __l || [ -n "$__l" ]; do printf '%s\n' "$__l"; done < /etc/ebpf-lab/banner
+  unset __l
+fi
