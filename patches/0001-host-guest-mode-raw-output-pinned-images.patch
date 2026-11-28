@@ -1,0 +1,388 @@
+From e6d9b2ba37fd47edcaa64c8b06951e69062b6b72 Mon Sep 17 00:00:00 2001
+From: ebpf-wasm-sandbox <ebpf-wasm-sandbox@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 16:14:12 +0700
+Subject: [PATCH] ebpf-wasm-sandbox: host guest mode, raw output, pinned base
+ images
+
+- GUEST_MODE=host (x86_64, QEMU only): boot the image as the VM's own OS.
+  The image's /boot/vmlinuz-* is the kernel, its rootfs becomes an ext4
+  /dev/vda (ROOTFS_FREE_MB free), its init (systemd) is PID 1. New QEMU
+  args template args-x86_64-host.json.template adds -cpu (CPU_MODEL),
+  a configurable TCG cache (TB_SIZE), virtio-rng, and lsm=...,bpf.
+- LOAD_MODE=raw: emit the /pack files and args.json unpacked, so the page
+  can fetch, verify, and place them in the emscripten FS itself.
+- Split native QEMU and emscripten QEMU builds from the guest-dependent
+  pack steps, so the toolchain can be cached on its own.
+- Drop -g from the emscripten QEMU build (smaller .wasm).
+- Time-limit the build-time boot that writes vm.state (SNAPSHOT_TIMEOUT).
+- Pin ubuntu:22.04, golang, gcc and emsdk base images by digest.
+- Fetch emscripten-pty.js from the xterm-pty npm tarball with a SHA-256
+  check instead of running npm.
+- Make the LOAD_MODE ARG line free of an inline comment.
+
+Default behaviour (GUEST_MODE=container, LOAD_MODE=single) is unchanged
+apart from the digest pins and the npm replacement.
+---
+ Dockerfile                                 | 141 ++++++++++++++++-----
+ config/qemu/args-x86_64-host.json.template |  13 ++
+ 2 files changed, 121 insertions(+), 33 deletions(-)
+ create mode 100644 config/qemu/args-x86_64-host.json.template
+
+diff --git a/Dockerfile b/Dockerfile
+index 390abf4..8636737 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -10,6 +10,29 @@ ARG EMSDK_VERSION_QEMU=4.0.10
+ ARG BINARYEN_VERSION=114
+ ARG RUNC_VERSION=v1.3.0
+ 
++# ebpf-wasm-sandbox: base images pinned by digest (see VERSIONS.md in the parent repo).
++ARG UBUNTU2204_IMAGE=ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
++ARG GOLANG_IMAGE=golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
++ARG GCC_IMAGE=gcc:14@sha256:6afe6f6b109bb84ff37dd4dc3ceee69cb617a2a99083cafff96d1efd62fb0b6d
++ARG EMSDK_QEMU_IMAGE=emscripten/emsdk:4.0.10@sha256:90b757eb11fa9a0e3ce4d2d9f76d932a56018e4accc37b5a28b2783751e60eb7
++# ebpf-wasm-sandbox: emscripten-pty.js is taken from this exact npm tarball (no npm client).
++ARG XTERM_PTY_VERSION=0.10.1
++ARG XTERM_PTY_TGZ_SHA256=ca1c31fd4c9ab1506c0e6619ee358d4260775b7045f10a5631b36f0ba9a8434a
++
++# ebpf-wasm-sandbox: guest mode.
++#   container: upstream behaviour (c2w's init runs the image under runc).
++#   host:      the image is the VM's own OS. Its /boot/vmlinuz-* is the kernel, an ext4 image of
++#              its rootfs is /dev/vda, and its own init (systemd) is PID 1. x86_64 + QEMU only.
++ARG GUEST_MODE=container
++# host mode: free space added to the ext4 root image, in MiB
++ARG ROOTFS_FREE_MB=1536
++# host mode: QEMU CPU model (upstream passes none, which means qemu64)
++ARG CPU_MODEL=max
++# host mode: TCG translation cache in MiB (upstream hard-codes 500)
++ARG TB_SIZE=500
++# seconds before the build-time boot that produces vm.state is declared hung
++ARG SNAPSHOT_TIMEOUT=3600
++
+ # ARG LINUX_LOGLEVEL=0
+ # ARG INIT_DEBUG=false
+ ARG LINUX_LOGLEVEL=7
+@@ -21,7 +44,8 @@ ARG NO_VMTOUCH=
+ ARG EXTERNAL_BUNDLE=
+ ARG NO_BINFMT=
+ 
+-ARG LOAD_MODE=single # or separated
++# "single", "separated", or (ebpf-wasm-sandbox) "raw"
++ARG LOAD_MODE=single
+ 
+ ARG OUTPUT_NAME=out.wasm # for wasi
+ ARG JS_OUTPUT_NAME=out # for emscripten; must not include "."
+@@ -56,7 +80,7 @@ ARG FFI_VERSION=adbcf2b247696dde2667ab552cb93e0c79455c84
+ FROM scratch AS oci-image-src
+ COPY . .
+ 
+-FROM ubuntu:22.04 AS assets-base
++FROM ${UBUNTU2204_IMAGE} AS assets-base
+ ARG SOURCE_REPO
+ ARG SOURCE_REPO_VERSION
+ RUN apt-get update && apt-get install -y git
+@@ -64,7 +88,7 @@ RUN git clone -b ${SOURCE_REPO_VERSION} ${SOURCE_REPO} /assets
+ FROM scratch AS assets
+ COPY --link --from=assets-base /assets /
+ 
+-FROM ubuntu:22.04 AS tinyemu-repo-base
++FROM ${UBUNTU2204_IMAGE} AS tinyemu-repo-base
+ ARG TINYEMU_REPO
+ ARG TINYEMU_REPO_VERSION
+ RUN apt-get update && apt-get install -y git
+@@ -74,7 +98,7 @@ RUN git clone ${TINYEMU_REPO} /tinyemu && \
+ FROM scratch AS tinyemu-repo
+ COPY --link --from=tinyemu-repo-base /tinyemu /
+ 
+-FROM ubuntu:22.04 AS bochs-repo-base
++FROM ${UBUNTU2204_IMAGE} AS bochs-repo-base
+ ARG BOCHS_REPO
+ ARG BOCHS_REPO_VERSION
+ RUN apt-get update && apt-get install -y git
+@@ -84,7 +108,7 @@ RUN git clone ${BOCHS_REPO} /Bochs && \
+ FROM scratch AS bochs-repo
+ COPY --link --from=bochs-repo-base /Bochs /
+ 
+-FROM ubuntu:22.04 AS qemu-repo-base
++FROM ${UBUNTU2204_IMAGE} AS qemu-repo-base
+ ARG QEMU_REPO
+ ARG QEMU_REPO_VERSION
+ RUN apt-get update && apt-get install -y git
+@@ -94,7 +118,7 @@ RUN git clone --depth 100 ${QEMU_REPO} /qemu && \
+ FROM scratch AS qemu-repo
+ COPY --link --from=qemu-repo-base /qemu /
+ 
+-FROM golang:1.26-bookworm AS golang-base
++FROM ${GOLANG_IMAGE} AS golang-base
+ 
+ FROM golang-base AS bundle-dev
+ ARG TARGETPLATFORM
+@@ -133,7 +157,7 @@ RUN if test -f image.json; then mv image.json /out/oci/ ; fi && \
+     if test -f spec.json; then mv spec.json /out/oci/ ; fi
+ RUN mv initconfig.json /out/oci/
+ 
+-FROM ubuntu:22.04 AS gcc-riscv64-linux-gnu-base
++FROM ${UBUNTU2204_IMAGE} AS gcc-riscv64-linux-gnu-base
+ RUN apt-get update && apt-get install -y gcc-riscv64-linux-gnu libc-dev-riscv64-cross git make
+ 
+ FROM gcc-riscv64-linux-gnu-base AS bbl-dev
+@@ -245,7 +269,7 @@ WORKDIR /work/tini
+ ENV CC="riscv64-linux-gnu-gcc -static"
+ RUN cmake . && make && mkdir /out/ && mv tini /out/
+ 
+-FROM ubuntu:22.04 AS rootfs-riscv64-dev
++FROM ${UBUNTU2204_IMAGE} AS rootfs-riscv64-dev
+ RUN apt-get update -y && apt-get install -y mkisofs
+ COPY --link --from=busybox-riscv64-dev /out/ /rootfs/
+ COPY --link --from=binfmt-dev / /rootfs/
+@@ -258,7 +282,7 @@ RUN mkdir -p /rootfs/proc /rootfs/sys /rootfs/mnt /rootfs/run /rootfs/tmp /rootf
+ RUN mkdir /out/ && mkisofs -R -o /out/rootfs.bin /rootfs/
+ # RUN isoinfo -i /out/rootfs.bin -l
+ 
+-FROM ubuntu:22.04 AS tinyemu-config-dev
++FROM ${UBUNTU2204_IMAGE} AS tinyemu-config-dev
+ ARG LINUX_LOGLEVEL
+ ARG VM_MEMORY_SIZE_MB
+ RUN apt-get update && apt-get install -y gettext-base && mkdir /out
+@@ -352,7 +376,7 @@ FROM wasi-tinyemu AS wasi-mips64
+ FROM wasi-tinyemu AS wasi-ppc64le
+ FROM wasi-tinyemu AS wasi-s390
+ 
+-FROM emscripten/emsdk:$EMSDK_VERSION_QEMU AS glib-emscripten-base
++FROM ${EMSDK_QEMU_IMAGE} AS glib-emscripten-base
+ # Porting glib to emscripten inspired by https://github.com/emscripten-core/emscripten/issues/11066
+ ENV TARGET=/glib-emscripten/target
+ ENV CFLAGS="-O2 -matomics -mbulk-memory -DNDEBUG -sWASM_BIGINT -DWASM_BIGINT -pthread -sMALLOC=emmalloc  -sASYNCIFY=1 "
+@@ -480,7 +504,7 @@ RUN emmake make -j$(nproc)
+ RUN emmake make install
+ RUN rm /glib-emscripten/target/lib/libpixman-1.so /glib-emscripten/target/lib/libpixman-1.so.0 /glib-emscripten/target/lib/libpixman-1.so.$PIXMAN_VERSION
+ 
+-FROM ubuntu:22.04 AS gcc-x86-64-linux-gnu-base
++FROM ${UBUNTU2204_IMAGE} AS gcc-x86-64-linux-gnu-base
+ RUN apt-get update && apt-get install -y gcc-x86-64-linux-gnu linux-libc-dev-amd64-cross git make
+ 
+ FROM gcc-x86-64-linux-gnu-base AS linux-amd64-dev-common
+@@ -579,7 +603,7 @@ RUN git clone https://github.com/hoytech/vmtouch.git && \
+     CC="x86_64-linux-gnu-gcc -static" make && \
+     mkdir /out && mv vmtouch /out/
+ 
+-FROM ubuntu:22.04 AS rootfs-amd64-dev
++FROM ${UBUNTU2204_IMAGE} AS rootfs-amd64-dev
+ RUN apt-get update -y && apt-get install -y mkisofs
+ COPY --link --from=busybox-amd64-dev /out/ /rootfs/
+ COPY --link --from=runc-amd64-dev /out/runc /rootfs/sbin/runc
+@@ -591,7 +615,7 @@ RUN mkdir -p /rootfs/proc /rootfs/sys /rootfs/mnt /rootfs/run /rootfs/tmp /rootf
+ RUN mkdir /out/ && mkisofs -R -o /out/rootfs.bin /rootfs/
+ # RUN isoinfo -i /out/rootfs.bin -l
+ 
+-FROM ubuntu:22.04 AS bochs-config-dev
++FROM ${UBUNTU2204_IMAGE} AS bochs-config-dev
+ ARG VM_MEMORY_SIZE_MB
+ RUN apt-get update && apt-get install -y gettext-base && mkdir /out
+ COPY --link --from=assets ./config/bochs/bochsrc.template /
+@@ -603,7 +627,7 @@ COPY --link --from=bios-amd64-dev /out/ /pack/
+ COPY --link --from=rootfs-amd64-dev /out/rootfs.bin /pack/
+ COPY --link --from=bochs-config-dev /out/bochsrc /pack/
+ 
+-FROM ubuntu:22.04 AS gcc-aarch64-linux-gnu-base
++FROM ${UBUNTU2204_IMAGE} AS gcc-aarch64-linux-gnu-base
+ RUN apt-get update && apt-get install -y gcc-aarch64-linux-gnu linux-libc-dev-arm64-cross git make
+ 
+ FROM gcc-aarch64-linux-gnu-base AS linux-aarch64-dev-common
+@@ -679,7 +703,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
+     --mount=type=cache,target=/go/pkg/mod \
+     GOARCH=arm64 go build -ldflags "-s -w -extldflags '-static'" -tags "osusergo netgo static_build" -o /out/init ./cmd/init
+ 
+-FROM ubuntu:22.04 AS rootfs-aarch64-dev
++FROM ${UBUNTU2204_IMAGE} AS rootfs-aarch64-dev
+ RUN apt-get update -y && apt-get install -y mkisofs
+ COPY --link --from=busybox-aarch64-dev /out/ /rootfs/
+ COPY --link --from=runc-aarch64-dev /out/runc /rootfs/sbin/runc
+@@ -715,8 +739,12 @@ COPY --link --from=glib-emscripten-dev /glib-emscripten/ /glib-emscripten/
+ COPY --link --from=pixman-emscripten-dev /glib-emscripten/ /glib-emscripten/
+ RUN mkdir -p build
+ WORKDIR /qemu/build
+-RUN npm i xterm-pty@v0.10.1
+-RUN cp /qemu/build/node_modules/xterm-pty/emscripten-pty.js /glib-emscripten/target/lib/libemscripten-pty.js
++ARG XTERM_PTY_VERSION
++ARG XTERM_PTY_TGZ_SHA256
++RUN curl -fsSL -o /tmp/xterm-pty.tgz "https://registry.npmjs.org/xterm-pty/-/xterm-pty-${XTERM_PTY_VERSION}.tgz" && \
++    echo "${XTERM_PTY_TGZ_SHA256}  /tmp/xterm-pty.tgz" | sha256sum -c - && \
++    mkdir -p /tmp/xterm-pty && tar -xzf /tmp/xterm-pty.tgz -C /tmp/xterm-pty && \
++    cp /tmp/xterm-pty/package/emscripten-pty.js /glib-emscripten/target/lib/libemscripten-pty.js
+ ENV XTERM_PTY_CFLAGS="-lemscripten-pty.js -Wno-unused-command-line-argument"
+ 
+ FROM linux-riscv64-dev-common AS linux-riscv64-config-dev-qemu
+@@ -744,24 +772,30 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
+     --mount=type=cache,target=/go/pkg/mod \
+     go build -o /out/get-qemu-state ./cmd/get-qemu-state
+ 
+-FROM ubuntu:22.04 AS qemu-config-dev-amd64
++FROM ${UBUNTU2204_IMAGE} AS qemu-config-dev-amd64
+ ARG LINUX_LOGLEVEL
+ ARG VM_MEMORY_SIZE_MB
+ ARG VM_CORE_NUMS
+ ARG QEMU_MIGRATION
++ARG GUEST_MODE
++ARG CPU_MODEL
++ARG TB_SIZE
+ RUN apt-get update && apt-get install -y gettext-base && mkdir /out
+-COPY --link --from=assets /config/qemu/args-x86_64.json.template /args.json.template
++COPY --link --from=assets /config/qemu/ /qemu-config/
++RUN TEMPLATE=args-x86_64.json.template ; \
++    if test "${GUEST_MODE}" = "host" ; then TEMPLATE=args-x86_64-host.json.template ; fi && \
++    cp "/qemu-config/${TEMPLATE}" /args.json.template
+ RUN MIGRATION_FLAGS= ; \
+     if test "${QEMU_MIGRATION}" = "true"  ; then \
+       MIGRATION_FLAGS='"-incoming", "file:/pack/vm.state",' ; \
+     fi && \
+-    cat /args.json.template | LOGLEVEL=$LINUX_LOGLEVEL MEMORY_SIZE=$VM_MEMORY_SIZE_MB CORE_NUMS=$VM_CORE_NUMS MIGRATION="" WASI0_PATH=/tmp/wasi0 WASI1_PATH=/tmp/wasi1 envsubst > /out/args-before-cp.json && \
+-    cat /args.json.template | LOGLEVEL=$LINUX_LOGLEVEL MEMORY_SIZE=$VM_MEMORY_SIZE_MB CORE_NUMS=$VM_CORE_NUMS MIGRATION=$MIGRATION_FLAGS WASI0_PATH=/ WASI1_PATH=/pack envsubst > /out/args.json
++    cat /args.json.template | LOGLEVEL=$LINUX_LOGLEVEL MEMORY_SIZE=$VM_MEMORY_SIZE_MB CORE_NUMS=$VM_CORE_NUMS CPU_MODEL=$CPU_MODEL TB_SIZE=$TB_SIZE MIGRATION="" WASI0_PATH=/tmp/wasi0 WASI1_PATH=/tmp/wasi1 envsubst > /out/args-before-cp.json && \
++    cat /args.json.template | LOGLEVEL=$LINUX_LOGLEVEL MEMORY_SIZE=$VM_MEMORY_SIZE_MB CORE_NUMS=$VM_CORE_NUMS CPU_MODEL=$CPU_MODEL TB_SIZE=$TB_SIZE MIGRATION=$MIGRATION_FLAGS WASI0_PATH=/ WASI1_PATH=/pack envsubst > /out/args.json
+ RUN echo "Module['arguments'] =" > /out/arg-module.js
+ RUN cat /out/args.json >> /out/arg-module.js
+ RUN echo ";" >> /out/arg-module.js
+ 
+-FROM ubuntu:22.04 AS qemu-config-dev-aarch64
++FROM ${UBUNTU2204_IMAGE} AS qemu-config-dev-aarch64
+ ARG LINUX_LOGLEVEL
+ ARG VM_MEMORY_SIZE_MB
+ ARG VM_CORE_NUMS
+@@ -778,7 +812,7 @@ RUN echo "Module['arguments'] =" > /out/arg-module.js
+ RUN cat /out/args.json >> /out/arg-module.js
+ RUN echo ";" >> /out/arg-module.js
+ 
+-FROM ubuntu:22.04 AS qemu-config-dev-riscv64
++FROM ${UBUNTU2204_IMAGE} AS qemu-config-dev-riscv64
+ ARG LINUX_LOGLEVEL
+ ARG VM_MEMORY_SIZE_MB
+ ARG VM_CORE_NUMS
+@@ -795,20 +829,50 @@ RUN echo "Module['arguments'] =" > /out/arg-module.js
+ RUN cat /out/args.json >> /out/arg-module.js
+ RUN echo ";" >> /out/arg-module.js
+ 
+-FROM gcc:14 AS qemu-native-dev
++FROM ${GCC_IMAGE} AS qemu-native-dev
+ RUN apt-get update && apt-get install -y libffi-dev libglib2.0-dev libpixman-1-dev libattr1 libattr1-dev ninja-build pipx
+ RUN PIPX_BIN_DIR=/usr/local/bin pipx install meson==1.5.0
+ COPY --link --from=qemu-repo / /qemu
+ 
+-FROM qemu-native-dev AS qemu-x86_64-pack
++# ebpf-wasm-sandbox: what goes into /pack depends on GUEST_MODE.
++FROM scratch AS pack-src-amd64-container
++COPY --link --from=rootfs-amd64-dev /out/rootfs.bin /
++COPY --link --from=linux-amd64-dev-qemu /out/bzImage /
++
++# ebpf-wasm-sandbox: host mode. The image's own kernel becomes bzImage, and its rootfs becomes an
++# ext4 image with ROOTFS_FREE_MB of free space. Ownership and modes come from bundle-dev, which
++# unpacked the image as root. Plain COPY (not --link) so ownership is carried over as is.
++FROM ${UBUNTU2204_IMAGE} AS rootfs-amd64-host-dev
++ARG ROOTFS_FREE_MB
++RUN apt-get update && apt-get install -y e2fsprogs
++COPY --from=bundle-dev /out/oci/rootfs /rootfs
++RUN set -eu ; \
++    kernels="$(ls /rootfs/boot/vmlinuz-* 2>/dev/null || true)" ; \
++    if test -z "${kernels}" ; then echo "GUEST_MODE=host needs a kernel at /boot/vmlinuz-* in the image" ; exit 1 ; fi ; \
++    if test "$(echo "${kernels}" | wc -l)" -ne 1 ; then echo "more than one kernel in /boot: ${kernels}" ; exit 1 ; fi ; \
++    mkdir -p /out && cp "${kernels}" /out/bzImage && \
++    rm -f /rootfs/boot/vmlinuz* /rootfs/boot/initrd.img* /rootfs/vmlinuz* /rootfs/initrd.img* && \
++    used_mb="$(du -sm --apparent-size /rootfs | cut -f1)" && \
++    size_mb="$(( used_mb + used_mb / 5 + 64 + ROOTFS_FREE_MB ))" && \
++    echo "host rootfs: ${used_mb} MiB used, ext4 image ${size_mb} MiB" && \
++    mkfs.ext4 -q -F -L c2wroot -O ^has_journal -E root_owner=0:0 -d /rootfs /out/rootfs.bin "${size_mb}M" && \
++    ls -la /out
++
++FROM scratch AS pack-src-amd64-host
++COPY --link --from=rootfs-amd64-host-dev /out/ /
++
++FROM pack-src-amd64-${GUEST_MODE} AS pack-src-amd64
++
++# ebpf-wasm-sandbox: native QEMU build split out, so it can be cached without the guest.
++FROM qemu-native-dev AS qemu-x86_64-native
+ WORKDIR /qemu/build/
+ RUN ../configure --static --target-list=x86_64-softmmu --cross-prefix= \
+     --without-default-features --enable-system --with-coroutine=ucontext --enable-virtfs --enable-attr
+ RUN make -j $(nproc) qemu-system-x86_64
+ 
++FROM qemu-x86_64-native AS qemu-x86_64-pack
+ RUN mkdir -p /pack/
+-COPY --link --from=rootfs-amd64-dev /out/rootfs.bin /pack/
+-COPY --link --from=linux-amd64-dev-qemu /out/bzImage /pack/
++COPY --link --from=pack-src-amd64 / /pack/
+ RUN cp /qemu/pc-bios/bios-256k.bin /pack/
+ RUN cp /qemu/pc-bios/kvmvapic.bin /pack/
+ RUN cp /qemu/pc-bios/linuxboot_dma.bin /pack/
+@@ -820,7 +884,8 @@ COPY --link --from=qemu-config-dev-amd64 /out/args-before-cp.json /
+ RUN mkdir -p /tmp/wasi0 /tmp/wasi1
+ WORKDIR /qemu/build/
+ ARG QEMU_MIGRATION
+-RUN if test "${QEMU_MIGRATION}" = "true"  ; then /get-qemu-state -output=/pack/vm.state --args-json=/args-before-cp.json ./qemu-system-x86_64 ; fi
++ARG SNAPSHOT_TIMEOUT
++RUN if test "${QEMU_MIGRATION}" = "true"  ; then timeout -k 30 "${SNAPSHOT_TIMEOUT}" /get-qemu-state -output=/pack/vm.state --args-json=/args-before-cp.json ./qemu-system-x86_64 ; fi && ls -la /pack
+ 
+ FROM qemu-native-dev AS qemu-aarch64-pack
+ WORKDIR /qemu/build/
+@@ -861,13 +926,17 @@ WORKDIR /qemu/build/
+ ARG QEMU_MIGRATION
+ RUN if test "${QEMU_MIGRATION}" = "true"  ; then /get-qemu-state -output=/pack/vm.state --args-json=/args-before-cp.json ./qemu-system-riscv64 ; fi
+ 
++# ebpf-wasm-sandbox: compile and pack are split (pack needs the guest, compile does not), and
++# -g is dropped: DWARF only grows the .wasm the browser downloads.
+ FROM qemu-emscripten-dev AS qemu-emscripten-dev-amd64
+-ARG LOAD_MODE
+-RUN EXTRA_CFLAGS="-O3 -g -Wno-error=unused-command-line-argument -Wno-error=unused-but-set-variable -matomics -mbulk-memory -DNDEBUG -DG_DISABLE_ASSERT -D_GNU_SOURCE -sASYNCIFY=1 -pthread -sPROXY_TO_PTHREAD=1 -sFORCE_FILESYSTEM -sALLOW_TABLE_GROWTH -sTOTAL_MEMORY=$((3000*1024*1024)) -sWASM_BIGINT -sMALLOC=emmalloc -sEXPORT_ES6=1 -sASYNCIFY_IMPORTS=ffi_call_js $XTERM_PTY_CFLAGS " ; \
++RUN EXTRA_CFLAGS="-O3 -Wno-error=unused-command-line-argument -Wno-error=unused-but-set-variable -matomics -mbulk-memory -DNDEBUG -DG_DISABLE_ASSERT -D_GNU_SOURCE -sASYNCIFY=1 -pthread -sPROXY_TO_PTHREAD=1 -sFORCE_FILESYSTEM -sALLOW_TABLE_GROWTH -sTOTAL_MEMORY=$((3000*1024*1024)) -sWASM_BIGINT -sMALLOC=emmalloc -sEXPORT_ES6=1 -sASYNCIFY_IMPORTS=ffi_call_js $XTERM_PTY_CFLAGS " ; \
+     emconfigure ../configure --static --target-list=x86_64-softmmu --cpu=wasm32 --cross-prefix= \
+     --without-default-features --enable-system --with-coroutine=fiber --enable-virtfs \
+     --extra-cflags="$EXTRA_CFLAGS" --extra-cxxflags="$EXTRA_CFLAGS" --extra-ldflags="-sEXPORTED_RUNTIME_METHODS=addFunction,removeFunction,TTY,FS" && \
+     emmake make -j $(nproc) qemu-system-x86_64
++
++FROM qemu-emscripten-dev-amd64 AS qemu-emscripten-pack-amd64
++ARG LOAD_MODE
+ COPY --from=qemu-x86_64-pack /pack /pack
+ RUN if test "${LOAD_MODE}" = "single" ; then \
+       /emsdk/upstream/emscripten/tools/file_packager.py qemu-system-x86_64.data --preload /pack > load.js ; \
+@@ -889,11 +958,17 @@ COPY --link --from=qemu-emscripten-dev-amd64 /qemu/build/qemu-system-x86_64.wasm
+ COPY --link --from=qemu-config-dev-amd64 /out/arg-module.js /
+ 
+ FROM js-qemu-amd64-base AS js-qemu-amd64-single
+-COPY --link --from=qemu-emscripten-dev-amd64 /qemu/build/qemu-system-x86_64.data /
+-COPY --link --from=qemu-emscripten-dev-amd64 /qemu/build/load.js /
++COPY --link --from=qemu-emscripten-pack-amd64 /qemu/build/qemu-system-x86_64.data /
++COPY --link --from=qemu-emscripten-pack-amd64 /qemu/build/load.js /
+ 
+ FROM js-qemu-amd64-base AS js-qemu-amd64-separated
+-COPY --link --from=qemu-emscripten-dev-amd64 /load /
++COPY --link --from=qemu-emscripten-pack-amd64 /load /
++
++# ebpf-wasm-sandbox: the /pack files as they are, plus args.json. The page fetches them (chunked,
++# checksummed) and writes them into the emscripten FS itself, so no emscripten .data loader.
++FROM js-qemu-amd64-base AS js-qemu-amd64-raw
++COPY --link --from=qemu-x86_64-pack /pack /pack/
++COPY --link --from=qemu-config-dev-amd64 /out/args.json /
+ 
+ FROM js-qemu-amd64-${LOAD_MODE} AS js-qemu-amd64
+ 
+diff --git a/config/qemu/args-x86_64-host.json.template b/config/qemu/args-x86_64-host.json.template
+new file mode 100644
+index 0000000..2356328
+--- /dev/null
++++ b/config/qemu/args-x86_64-host.json.template
+@@ -0,0 +1,13 @@
++[
++    ${MIGRATION}
++    "-nographic", "-m", "${MEMORY_SIZE}M", "-accel", "tcg,tb-size=${TB_SIZE},thread=multi", "-smp", "${CORE_NUMS},sockets=${CORE_NUMS}",
++    "-cpu", "${CPU_MODEL}",
++    "-L", "/pack/",
++    "-drive", "if=virtio,format=raw,file=/pack/rootfs.bin",
++    "-kernel", "/pack/bzImage",
++    "-append", "console=ttyS0,115200n8 root=/dev/vda rw rootfstype=ext4 rootwait fsck.mode=skip acpi=off net.ifnames=0 biosdevname=0 lsm=landlock,lockdown,yama,integrity,apparmor,bpf random.trust_cpu=on systemd.show_status=error loglevel=${LOGLEVEL}",
++    "-object", "rng-builtin,id=rng0", "-device", "virtio-rng-pci,rng=rng0",
++    "-virtfs", "local,path=${WASI0_PATH},mount_tag=wasi0,security_model=passthrough,id=wasi0",
++    "-virtfs", "local,path=${WASI1_PATH},mount_tag=wasi1,security_model=passthrough,id=wasi1",
++    "-netdev", "socket,id=vmnic,connect=127.0.0.1:8888", "-device", "virtio-net-pci,netdev=vmnic"
++]
+-- 
+2.56.1
+
