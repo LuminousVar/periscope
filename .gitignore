@@ -1,0 +1,42 @@
+# --- Hard rule: vendor agent installers and credentials never enter this repo ---
+*.deb
+*.rpm
+**/site-token*
+**/site_token*
+**/sitetoken*
+**/cid.txt
+**/CID*
+**/provisioning-token*
+**/provisioning_token*
+**/*token*.txt
+**/*.token
+.env
+.env.*
+secrets/
+agent-inbox/
+
+# --- Build outputs ---
+dist/
+out/
+build/
+*.wasm
+*.data
+vm.state
+rootfs.bin
+bzImage
+kernel/.config.final
+
+# --- Tooling ---
+node_modules/
+.bun/
+.venv/
+__pycache__/
+*.pyc
+playwright-report/
+test-results/
+
+# --- Editors / OS ---
+.DS_Store
+*.swp
+.idea/
+.vscode/
