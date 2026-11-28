@@ -36,6 +36,14 @@ export class Vm extends EventTarget {
   // Milliseconds since navigation start for each step.
   timings: Record<string, number> = {};
   private module: any = null;
+
+  // The shared block QEMU's web display publishes (patches/qemu/0001-ui-web-display.patch), or
+  // null before the machine runs or on a build without it.
+  webDisplay(): { buffer: SharedArrayBuffer; base: number } | null {
+    const m = this.module;
+    if (!m || typeof m._qemu_web_display !== "function" || !m.HEAPU8) return null;
+    return { buffer: m.HEAPU8.buffer as SharedArrayBuffer, base: m._qemu_web_display() >>> 0 };
+  }
   private lastWinsize = "";
 
   constructor(private opts: VmOptions) {

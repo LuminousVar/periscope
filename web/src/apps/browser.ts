@@ -1,6 +1,6 @@
-// Browser: opens web pages in w3m, a text-mode browser, in the Terminal. The machine has no
-// graphical display, and a graphical browser would not fit in its 1 GiB of memory, so this is the
-// browser that works here. Needs a relay (Settings > Network) to reach the internet.
+// Browser: opens web pages in w3m, a text-mode browser, in the Terminal. Mainstream graphical
+// browsers don't fit the guest's 1 GiB of memory; w3m starts in seconds even under emulation.
+// Needs a relay (Settings > Network) to reach the internet.
 import type { WindowManager } from "../desktop/wm";
 import type { TerminalApp } from "./terminal";
 import { icons } from "../desktop/icons";
