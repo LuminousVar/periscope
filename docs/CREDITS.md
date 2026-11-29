@@ -20,6 +20,11 @@ fetched through [Lorem Picsum](https://picsum.photos) at 2560×1440 and stored w
 | Night city | Vadim Sherbakov | [xS_RzdD5CFE](https://unsplash.com/photos/xS_RzdD5CFE) |
 | Mist | Steve Carter | [Ixp4YhCKZkI](https://unsplash.com/photos/Ixp4YhCKZkI) |
 
+## Logo
+
+Drawn for this project. The name in the logo is outlined from
+[Adwaita Sans](https://gitlab.gnome.org/GNOME/adwaita-fonts), under the SIL Open Font License 1.1.
+
 ## Software
 
 | Component | License |

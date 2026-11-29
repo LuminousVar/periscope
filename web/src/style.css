@@ -68,7 +68,8 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   z-index: 100000;
   user-select: none;
 }
-.tb-brand { font-weight: 650; }
+.tb-brand { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; }
+.tb-brand svg { width: 14px; height: 14px; }
 .tb-app { color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .tb-spacer { flex: 1; }
 .tb-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -496,6 +497,7 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--line-2); 
   border: 1px solid var(--line-2);
   box-shadow: var(--shadow);
 }
+.boot-logo svg { display: block; width: 44px; height: 44px; margin-bottom: 14px; }
 .boot-title { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
 .boot-sub { color: var(--muted); margin: 3px 0 18px; }
 .boot-bar { height: 4px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }

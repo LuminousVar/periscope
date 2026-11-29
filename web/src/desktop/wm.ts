@@ -35,7 +35,7 @@ type Geom = { x: number; y: number; w: number; h: number; max?: boolean };
 
 const TOPBAR = 30;
 const DOCK = 78;
-const STORE = "ebpf-lab.wm.";
+const STORE = "periscope.wm.";
 
 function loadGeom(id: string): Geom | null {
   try {

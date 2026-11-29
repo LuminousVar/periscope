@@ -7,7 +7,7 @@ case "${TERM:-}" in
 esac
 
 # Login banner, once per login shell.
-if [ -t 1 ] && [ -z "${EBPF_LAB_BANNER_SHOWN:-}" ] && [ -r /etc/ebpf-lab/banner ]; then
-  export EBPF_LAB_BANNER_SHOWN=1
-  cat /etc/ebpf-lab/banner
+if [ -t 1 ] && [ -z "${PERISCOPE_BANNER_SHOWN:-}" ] && [ -r /etc/periscope/banner ]; then
+  export PERISCOPE_BANNER_SHOWN=1
+  cat /etc/periscope/banner
 fi

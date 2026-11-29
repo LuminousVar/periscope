@@ -25,13 +25,13 @@ async function ensureIsolation(): Promise<boolean> {
   if (!("serviceWorker" in navigator) || !isSecureContext) return false;
   let tried = false;
   try {
-    tried = sessionStorage.getItem("ebpf-lab.coi-reload") === "1";
+    tried = sessionStorage.getItem("periscope.coi-reload") === "1";
   } catch {}
   if (tried) return false;
   try {
     await navigator.serviceWorker.register("./coi-sw.js", { scope: "./" });
     await navigator.serviceWorker.ready;
-    sessionStorage.setItem("ebpf-lab.coi-reload", "1");
+    sessionStorage.setItem("periscope.coi-reload", "1");
   } catch {
     return false;
   }
@@ -59,7 +59,7 @@ async function main() {
     return;
   }
   try {
-    sessionStorage.removeItem("ebpf-lab.coi-reload");
+    sessionStorage.removeItem("periscope.coi-reload");
   } catch {}
   if (typeof DecompressionStream === "undefined" || !crypto?.subtle) {
     boot.update({ phase: "error", text: "This browser lacks DecompressionStream or WebCrypto.", detail: "Use a current Chrome, Edge, or Firefox." });
@@ -118,7 +118,7 @@ async function main() {
   });
 
   // For the CI smoke test and for copy-out.
-  (window as any).ebpfLab = { term: terminal.term, vm, dump: () => terminal.dump() };
+  (window as any).periscope = { term: terminal.term, vm, dump: () => terminal.dump() };
 
   toast(root, `<strong>Each reload starts a new machine.</strong> New hostname and machine-id every time, so an agent installed here shows up as a new host in your console.`);
 

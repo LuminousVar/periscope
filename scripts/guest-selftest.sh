@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# guest-selftest: eBPF lab checks, run inside the guest as root (installed as
+# guest-selftest: kernel checks, run inside the guest as root (installed as
 # /usr/local/bin/guest-selftest). One line per item:
 #   PASS <item> (<seconds>s): <detail>
 #   FAIL <item> (<seconds>s): <detail>
 # and a last line the CI smoke test waits for:
 #   SELFTEST DONE pass=<n> fail=<n> seconds=<n>
-# Full outputs (bpftool probe, bpftrace) are kept in /run/ebpf-lab/selftest/.
+# Full outputs (bpftool probe, bpftrace) are kept in /run/periscope/selftest/.
 set -u
 
-out=/run/ebpf-lab/selftest
+out=/run/periscope/selftest
 mkdir -p "$out"
-share=/usr/local/share/ebpf-lab
-objs=/usr/local/lib/ebpf-lab/bpf
+share=/usr/local/share/periscope
+objs=/usr/local/lib/periscope/bpf
 bpftrace_timeout="${SELFTEST_BPFTRACE_TIMEOUT:-900}"
 pass=0 fail=0 start_all=$SECONDS
 
@@ -102,7 +102,7 @@ fi
 # 4. hook matrix: load and attach one tiny program per hook type
 for hook in tracepoint kprobe fentry lsm; do
   t0=$SECONDS
-  pin="/sys/fs/bpf/ebpf-lab-$hook"
+  pin="/sys/fs/bpf/periscope-$hook"
   rm -rf "$pin"
   if bpftool prog loadall "$objs/$hook.bpf.o" "$pin" autoattach > "$out/hook-$hook.txt" 2>&1; then
     report PASS "hook-$hook" "$t0" "loaded and attached ($objs/$hook.bpf.o)"

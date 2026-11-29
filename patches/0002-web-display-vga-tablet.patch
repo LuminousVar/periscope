@@ -6,7 +6,7 @@ index f2c91da..c6e8ba1 100644
  RUN git clone --depth 100 ${QEMU_REPO} /qemu && \
      cd /qemu && \
      git checkout ${QEMU_REPO_VERSION}
-+# ebpf-wasm-sandbox: QEMU patches (patches/qemu/ in the repo; scripts/apply-patches.sh copies them
++# periscope: QEMU patches (patches/qemu/ in the repo; scripts/apply-patches.sh copies them
 +# into qemu-patches/). Native and WebAssembly builds share this source, so the snapshot matches.
 +COPY --link --from=assets ./qemu-patches/ /qemu-patches/
 +RUN cd /qemu && for p in /qemu-patches/*.patch; do git apply "$p"; done

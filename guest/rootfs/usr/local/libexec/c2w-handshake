@@ -57,8 +57,8 @@ prewarm() {
     /usr/local/bin/* /usr/local/libexec/*
   )
   local f
-  for f in "${bins[@]}" /etc/ebpf-lab/* /etc/environment /etc/hosts \
-           /usr/local/share/ebpf-lab/kernel/* /usr/local/lib/ebpf-lab/bpf/* /boot/config-"$(uname -r)" \
+  for f in "${bins[@]}" /etc/periscope/* /etc/environment /etc/hosts \
+           /usr/local/share/periscope/kernel/* /usr/local/lib/periscope/bpf/* /boot/config-"$(uname -r)" \
            /usr/share/terminfo/x/xterm-256color /usr/lib/terminfo/x/xterm-256color; do
     [ -f "$f" ] && cat "$f" > /dev/null
   done

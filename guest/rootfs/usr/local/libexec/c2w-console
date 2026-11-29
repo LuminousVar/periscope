@@ -2,7 +2,7 @@
 # The browser terminal on ttyS0: an interactive root shell, started at boot so that it is already
 # running in the build-time snapshot. After a resume, QEMU's translation cache is empty and
 # starting a process (exec, dynamic linking, bash's own startup) takes many seconds; this way only
-# the rest of /etc/ebpf-lab/bashrc and the first prompt are left. The rc file waits for
+# the rest of /etc/periscope/bashrc and the first prompt are left. The rc file waits for
 # c2w-handshake before it prints anything, then reads this session's hostname and environment.
 #
 # No getty or login(1): a PAM login session (pam_systemd, logind, motd scripts) costs many
@@ -11,4 +11,4 @@
 [ -d /run/c2w ] || mkdir -p /run/c2w
 [ -p /run/c2w/ready.fifo ] || mkfifo -m 0600 /run/c2w/ready.fifo 2>/dev/null || true
 cd /root 2>/dev/null || cd /
-exec /bin/bash --rcfile /etc/ebpf-lab/bashrc -i
+exec /bin/bash --rcfile /etc/periscope/bashrc -i

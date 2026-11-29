@@ -2,7 +2,7 @@
 
 Periscope is a real x86_64 machine running Ubuntu 24.04 LTS with its stock kernel. It runs inside
 this tab: QEMU, compiled to WebAssembly, emulates the CPU and devices. No server runs your session.
-The page downloads the machine once (about 260 MiB) and keeps it in the browser's cache.
+The page downloads the machine once (about 325 MiB) and keeps it in the browser's cache.
 
 ## Starting up
 
@@ -61,9 +61,10 @@ headless Chromium through a relay, from the click to a finished page:
 
 Fetching the same pages with `curl` in the guest takes 2 to 3 seconds, so nearly all of that time is
 NetSurf's own work. The "Done (8.6s)" NetSurf shows in its status bar uses the guest's clock, which
-falls behind while the machine is busy, and reads well under the real time. NetSurf runs only a
-little JavaScript, so pages built on it won't work. With JavaScript turned off, the Wikipedia page
-was still loading after 2 minutes, as it was with JavaScript on.
+falls behind while the machine is busy, and reads well under the real time. JavaScript is off in
+NetSurf, and turning it on rarely helps a page that depends on it (see
+[JavaScript in NetSurf](../README.md#javascript-in-netsurf)). Wikipedia's main page was still
+loading after 2 minutes with JavaScript off and with it on.
 
 If you close NetSurf it starts again by itself and is back within a minute.
 

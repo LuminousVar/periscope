@@ -4,7 +4,7 @@
 # Repository settings this needs:
 #   secrets.CLOUDFLARE_API_TOKEN   token with "Cloudflare Pages: Edit" on the account
 #   secrets.CLOUDFLARE_ACCOUNT_ID  the account id
-#   vars.CF_PAGES_PROJECT          optional, Pages project name (default ebpf-wasm-sandbox)
+#   vars.CF_PAGES_PROJECT          optional, Pages project name (default periscope)
 #   vars.GH_PAGES = "true"         optional, also publish to GitHub Pages (Settings > Pages >
 #                                  Source: GitHub Actions). The page adds COOP/COEP itself there
 #                                  through a service worker, since GitHub Pages cannot send headers.
@@ -40,7 +40,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GUEST_IMAGE: ebpf-lab-guest:ci
+  GUEST_IMAGE: periscope-guest:ci
   BUN_VERSION: "1.4.0"
   WRANGLER_VERSION: "4.162.0"
   # Shape of the browser VM. Changing any of these changes the snapshot (vm.state).
@@ -225,7 +225,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PROJECT: ${{ vars.CF_PAGES_PROJECT || 'ebpf-wasm-sandbox' }}
+          PROJECT: ${{ vars.CF_PAGES_PROJECT || 'periscope' }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; skipping deploy. The dist artifact is still available."

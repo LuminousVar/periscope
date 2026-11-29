@@ -9,13 +9,13 @@ emulator linked into the kernel. Syscalls cost close to what they cost natively 
 in under a second. As a Linux shell in a browser, it's much faster than emulating a whole PC the way
 QEMU does.
 
-It doesn't fit Periscope, because endpoint agents attach eBPF programs to kernel hooks that
+It doesn't fit Periscope, because endpoint agents attach their programs to kernel hooks that
 `arch/wasm` doesn't have:
 
 | Periscope needs | unkernel at `bc6e5ba` |
 |---|---|
 | the `bpf()` syscall | `BPF_SYSCALL` is off (their notes measure it at +903 KB when turned on) |
-| kprobes, ftrace, fentry/fexit, BPF trampolines, the BPF JIT | `arch/wasm` selects none of `HAVE_KPROBES`, `HAVE_FUNCTION_TRACER`, `HAVE_DYNAMIC_FTRACE` or `HAVE_EBPF_JIT`. The kernel's code is WebAssembly, which can't be patched at runtime the way these features patch x86 code |
+| kprobes, ftrace, fentry/fexit, BPF trampolines, the BPF JIT | `arch/wasm` selects none of `HAVE_KPROBES`, `HAVE_FUNCTION_TRACER` or `HAVE_DYNAMIC_FTRACE`, and has no BPF JIT. The kernel's code is WebAssembly, which can't be patched at runtime the way these features patch x86 code |
 | perf events, which tracepoint and kprobe programs and bpftrace use | `HAVE_PERF_EVENTS` isn't selected |
 | BPF LSM | depends on the JIT and trampolines |
 | x86_64 programs | user space is aarch64 only; x86 binaries run through box64 or qemu-user inside the guest |

@@ -51,7 +51,7 @@ Run one relay per person. Every tab connected to the same relay shares one virtu
 3. Fetch the repository and start the relay. As a normal user:
 
    ```bash
-   git clone --recurse-submodules https://github.com/<you>/ebpf-wasm-sandbox.git "$HOME/periscope"
+   git clone --recurse-submodules https://github.com/<you>/periscope.git "$HOME/periscope"
    cd "$HOME/periscope"
    relay/run.sh
    ```

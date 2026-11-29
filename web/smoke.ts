@@ -55,9 +55,9 @@ try {
       code = 3;
       break;
     }
-    // VM state from the page (window.ebpfLab.vm), or from the boot card if the page stopped early.
+    // VM state from the page (window.periscope.vm), or from the boot card if the page stopped early.
     const st: { phase: string; text: string } = await page.evaluate(() => {
-      const v = (window as any).ebpfLab?.vm?.status;
+      const v = (window as any).periscope?.vm?.status;
       if (v) return { phase: v.phase, text: v.text };
       return {
         phase: document.querySelector(".boot")?.getAttribute("data-phase") ?? "",
@@ -71,7 +71,7 @@ try {
     }
     if (!marks.resumed && (st.phase === "session" || st.phase === "running")) marks.resumed = elapsed();
     if (!marks.shellReady && st.phase === "running") marks.shellReady = elapsed();
-    text = await page.evaluate(() => (window as any).ebpfLab?.dump() ?? "");
+    text = await page.evaluate(() => (window as any).periscope?.dump() ?? "");
     const lines = text.split("\n").filter((l) => l.trim() !== "");
     for (const l of lines.slice(printed)) console.log(`[${elapsed()}] | ${l}`);
     if (lines.length > printed) lastChange = Date.now();
@@ -88,9 +88,9 @@ try {
       for (let i = 0; i < 5; i++) {
         const tok = `rtt${i}x${Math.random().toString(36).slice(2, 7)}`;
         const s0 = Date.now();
-        await page.evaluate((t) => (window as any).ebpfLab.term.input(`echo ${t}\r`, true), tok);
+        await page.evaluate((t) => (window as any).periscope.term.input(`echo ${t}\r`, true), tok);
         for (let j = 0; j < 600; j++) {
-          const txt: string = await page.evaluate(() => (window as any).ebpfLab.dump());
+          const txt: string = await page.evaluate(() => (window as any).periscope.dump());
           if (txt.split("\n").some((l) => l.trim() === tok)) break;
           await Bun.sleep(20);
         }

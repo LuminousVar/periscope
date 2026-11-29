@@ -1,7 +1,7 @@
 From 53d606f7499925d8c0e4573de0d624fbb1806796 Mon Sep 17 00:00:00 2001
-From: ebpf-wasm-sandbox <ebpf-wasm-sandbox@users.noreply.github.com>
+From: periscope <periscope@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 18:25:23 +0700
-Subject: [PATCH] ebpf-wasm-sandbox: host guest mode, raw output, pinned base 
+Subject: [PATCH] periscope: host guest mode, raw output, pinned base 
  images
 
 - GUEST_MODE=host (x86_64, QEMU only): boot the image as the VM's own OS.
@@ -39,16 +39,16 @@ index 390abf4..f2c91da 100644
  ARG BINARYEN_VERSION=114
  ARG RUNC_VERSION=v1.3.0
  
-+# ebpf-wasm-sandbox: base images pinned by digest (see VERSIONS.md in the parent repo).
++# periscope: base images pinned by digest (see VERSIONS.md in the parent repo).
 +ARG UBUNTU2204_IMAGE=docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 +ARG GOLANG_IMAGE=docker.io/library/golang:1.26-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
 +ARG GCC_IMAGE=docker.io/library/gcc:14@sha256:6afe6f6b109bb84ff37dd4dc3ceee69cb617a2a99083cafff96d1efd62fb0b6d
 +ARG EMSDK_QEMU_IMAGE=docker.io/emscripten/emsdk:4.0.10@sha256:90b757eb11fa9a0e3ce4d2d9f76d932a56018e4accc37b5a28b2783751e60eb7
-+# ebpf-wasm-sandbox: emscripten-pty.js is taken from this exact npm tarball (no npm client).
++# periscope: emscripten-pty.js is taken from this exact npm tarball (no npm client).
 +ARG XTERM_PTY_VERSION=0.10.1
 +ARG XTERM_PTY_TGZ_SHA256=ca1c31fd4c9ab1506c0e6619ee358d4260775b7045f10a5631b36f0ba9a8434a
 +
-+# ebpf-wasm-sandbox: guest mode.
++# periscope: guest mode.
 +#   container: upstream behaviour (c2w's init runs the image under runc).
 +#   host:      the image is the VM's own OS. Its /boot/vmlinuz-* is the kernel, an ext4 image of
 +#              its rootfs is /dev/vda, and its own init (systemd) is PID 1. x86_64 + QEMU only.
@@ -70,7 +70,7 @@ index 390abf4..f2c91da 100644
  ARG NO_BINFMT=
  
 -ARG LOAD_MODE=single # or separated
-+# "single", "separated", or (ebpf-wasm-sandbox) "raw"
++# "single", "separated", or (periscope) "raw"
 +ARG LOAD_MODE=single
  
  ARG OUTPUT_NAME=out.wasm # for wasi
@@ -232,7 +232,7 @@ index 390abf4..f2c91da 100644
  RUN apt-get update && apt-get install -y gettext-base && mkdir /out
 -COPY --link --from=assets /config/qemu/args-x86_64.json.template /args.json.template
 +COPY --link --from=assets /config/qemu/ /qemu-config/
-+# ebpf-wasm-sandbox: emscripten's libffi glue (ffi_call_js) does pointer math with signed shifts, so
++# periscope: emscripten's libffi glue (ffi_call_js) does pointer math with signed shifts, so
 +# QEMU-Wasm breaks (corrupt helper arguments, then "Cannot convert undefined to a BigInt") once its
 +# heap crosses 2 GiB. Guest RAM and the TCG cache are the bulk of that heap; keep their sum low.
 +RUN TEMPLATE=args-x86_64.json.template ; \
@@ -281,12 +281,12 @@ index 390abf4..f2c91da 100644
  COPY --link --from=qemu-repo / /qemu
  
 -FROM qemu-native-dev AS qemu-x86_64-pack
-+# ebpf-wasm-sandbox: what goes into /pack depends on GUEST_MODE.
++# periscope: what goes into /pack depends on GUEST_MODE.
 +FROM scratch AS pack-src-amd64-container
 +COPY --link --from=rootfs-amd64-dev /out/rootfs.bin /
 +COPY --link --from=linux-amd64-dev-qemu /out/bzImage /
 +
-+# ebpf-wasm-sandbox: host mode. The image's own kernel becomes bzImage, and its rootfs becomes an
++# periscope: host mode. The image's own kernel becomes bzImage, and its rootfs becomes an
 +# ext4 image with ROOTFS_FREE_MB of free space. Ownership and modes come from bundle-dev, which
 +# unpacked the image as root. Plain COPY (not --link) so ownership is carried over as is.
 +FROM ${UBUNTU2204_IMAGE} AS rootfs-amd64-host-dev
@@ -310,7 +310,7 @@ index 390abf4..f2c91da 100644
 +
 +FROM pack-src-amd64-${GUEST_MODE} AS pack-src-amd64
 +
-+# ebpf-wasm-sandbox: native QEMU build split out, so it can be cached without the guest.
++# periscope: native QEMU build split out, so it can be cached without the guest.
 +FROM qemu-native-dev AS qemu-x86_64-native
  WORKDIR /qemu/build/
  RUN ../configure --static --target-list=x86_64-softmmu --cross-prefix= \
@@ -339,7 +339,7 @@ index 390abf4..f2c91da 100644
  ARG QEMU_MIGRATION
  RUN if test "${QEMU_MIGRATION}" = "true"  ; then /get-qemu-state -output=/pack/vm.state --args-json=/args-before-cp.json ./qemu-system-riscv64 ; fi
  
-+# ebpf-wasm-sandbox: compile and pack are split (pack needs the guest, compile does not), and
++# periscope: compile and pack are split (pack needs the guest, compile does not), and
 +# -g is dropped: DWARF only grows the .wasm the browser downloads.
  FROM qemu-emscripten-dev AS qemu-emscripten-dev-amd64
 -ARG LOAD_MODE
@@ -368,7 +368,7 @@ index 390abf4..f2c91da 100644
 -COPY --link --from=qemu-emscripten-dev-amd64 /load /
 +COPY --link --from=qemu-emscripten-pack-amd64 /load /
 +
-+# ebpf-wasm-sandbox: the /pack files as they are, plus args.json. The page fetches them (chunked,
++# periscope: the /pack files as they are, plus args.json. The page fetches them (chunked,
 +# checksummed) and writes them into the emscripten FS itself, so no emscripten .data loader.
 +FROM js-qemu-amd64-base AS js-qemu-amd64-raw
 +COPY --link --from=qemu-x86_64-pack /pack /pack/

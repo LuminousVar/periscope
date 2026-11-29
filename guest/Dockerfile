@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Guest image for the browser VM (c2w GUEST_MODE=host): Ubuntu 24.04 with its stock kernel,
-# systemd as PID 1, and the eBPF tooling. Build context: the repository root.
-#   docker build -f guest/Dockerfile -t ebpf-lab-guest:dev .
+# systemd as PID 1, and the kernel tracing tools. Build context: the repository root.
+#   docker build -f guest/Dockerfile -t periscope-guest:dev .
 # Versions: VERSIONS.md. Packages come from one Ubuntu archive snapshot, so a rebuild gets the
 # same versions; the explicit =versions below make a drift fail loudly instead of silently.
 
@@ -81,13 +81,13 @@ RUN set -eux; \
     test -x /usr/lib/xorg/Xorg
 
 # The lab's kernel requirements: fail the image build if the kernel lacks any of them.
-COPY kernel/required.config kernel/verify-config.sh /usr/local/share/ebpf-lab/kernel/
-RUN /usr/local/share/ebpf-lab/kernel/verify-config.sh \
+COPY kernel/required.config kernel/verify-config.sh /usr/local/share/periscope/kernel/
+RUN /usr/local/share/periscope/kernel/verify-config.sh \
       --config "/boot/config-${KVER}" \
-      --required /usr/local/share/ebpf-lab/kernel/required.config \
+      --required /usr/local/share/periscope/kernel/required.config \
       --cmdline "${KERNEL_CMDLINE_LSM}"
 
-COPY --from=lab-build /out/bpf/ /usr/local/lib/ebpf-lab/bpf/
+COPY --from=lab-build /out/bpf/ /usr/local/lib/periscope/bpf/
 COPY --from=lab-build /out/bin/c2w-session /usr/local/libexec/c2w-session
 COPY scripts/guest-selftest.sh /usr/local/bin/guest-selftest
 COPY guest/rootfs/ /
@@ -103,6 +103,6 @@ RUN set -eux; \
       apt-daily.timer apt-daily-upgrade.timer motd-news.timer dpkg-db-backup.timer \
       e2scrub_all.timer fstrim.timer; \
     systemd-machine-id-setup; \
-    TERM=xterm-256color dircolors -b > /etc/ebpf-lab/ls-colors; \
-    grep -q "^LS_COLORS='.*:di=" /etc/ebpf-lab/ls-colors; \
-    printf 'kernel=%s\napt_snapshot=%s\n' "${KVER}" "${APT_SNAPSHOT}" > /etc/ebpf-lab/build-info
+    TERM=xterm-256color dircolors -b > /etc/periscope/ls-colors; \
+    grep -q "^LS_COLORS='.*:di=" /etc/periscope/ls-colors; \
+    printf 'kernel=%s\napt_snapshot=%s\n' "${KVER}" "${APT_SNAPSHOT}" > /etc/periscope/build-info

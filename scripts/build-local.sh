@@ -30,7 +30,7 @@ VM_CORE_NUMS="${VM_CORE_NUMS:-1}"
 ROOTFS_FREE_MB="${ROOTFS_FREE_MB:-1024}"
 TB_SIZE="${TB_SIZE:-256}"
 LINUX_LOGLEVEL="${LINUX_LOGLEVEL:-0}"
-GUEST_IMAGE="${GUEST_IMAGE:-localhost/ebpf-lab-guest:local}"
+GUEST_IMAGE="${GUEST_IMAGE:-localhost/periscope-guest:local}"
 
 echo "== builder: $BUILDER"
 scripts/apply-patches.sh
@@ -59,8 +59,8 @@ build_args=(
 echo "== c2w conversion (QEMU-Wasm, GUEST_MODE=host); the first run takes a long time"
 rm -rf "$root/out/c2w" && mkdir -p "$root/out/c2w"
 if [ "$BUILDER" = podman ]; then
-  podman build "${build_args[@]}" -t localhost/ebpf-lab-c2w-js:local "$work/img"
-  cid="$(podman create localhost/ebpf-lab-c2w-js:local /none)"
+  podman build "${build_args[@]}" -t localhost/periscope-c2w-js:local "$work/img"
+  cid="$(podman create localhost/periscope-c2w-js:local /none)"
   trap 'podman rm -f "$cid" >/dev/null 2>&1 || true' EXIT
   podman export "$cid" | tar -x -C "$root/out/c2w"
 else

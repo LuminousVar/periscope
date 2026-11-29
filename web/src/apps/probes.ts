@@ -36,7 +36,7 @@ export function createProbes(wm: WindowManager, terminal: TerminalApp, isRunning
       <div class="probes-head">
         <div>
           <div class="probes-title">Kernel checks</div>
-          <div class="probes-sum muted" aria-live="polite">What eBPF-based agents need from this kernel.</div>
+          <div class="probes-sum muted" aria-live="polite">What endpoint agents need from this kernel.</div>
         </div>
         <button class="btn btn-primary" data-act="run">Run</button>
       </div>
@@ -98,7 +98,7 @@ export function createProbes(wm: WindowManager, terminal: TerminalApp, isRunning
         li.querySelector(".check-time")!.textContent = short(startedAt ? Math.round((now - lastAt) / 1000) : Number(m[3]));
         lastAt = now;
         // The useful part of the detail, shortened: "31 program types available, 1 not" etc.
-        li.querySelector(".check-detail")!.textContent = m[4].replace(/; full output .*$/, "").replace(/\s*\(\/usr\/local\/lib\/ebpf-lab\/bpf\/.*\)$/, "");
+        li.querySelector(".check-detail")!.textContent = m[4].replace(/; full output .*$/, "").replace(/\s*\(\/usr\/local\/lib\/periscope\/bpf\/.*\)$/, "");
         li.title = m[4];
       }
       return;

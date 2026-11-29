@@ -67,6 +67,8 @@ const slugify = (t: string) =>
   t.toLowerCase().replace(/<[^>]+>/g, "").replace(/&[a-z]+;/g, "").replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
 function renderDoc(md: string): string {
   let html = Bun.markdown.html(md);
+  // the README's logo points at files in the repository: show its alt text here
+  html = html.replace(/<picture>[\s\S]*?alt="([^"]*)"[\s\S]*?<\/picture>/g, "$1");
   // ids on h2/h3, for anchors
   html = html.replace(/<(h[23])>([\s\S]*?)<\/\1>/g, (_m, tag, inner) => `<${tag} id="${slugify(inner)}">${inner}</${tag}>`);
   // links: other docs -> #doc:slug[:anchor]; web -> new tab; anything else (repo paths) -> plain text

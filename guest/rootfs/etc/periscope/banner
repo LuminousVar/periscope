@@ -1,6 +1,6 @@
 
   Periscope · Ubuntu 24.04 LTS on an emulated x86_64 (QEMU-Wasm)
-  guest-selftest   eBPF checks, also in the Probes window
+  guest-selftest   kernel checks, also in the Probes window
   bash -l          the stock Ubuntu login profile
   Each reload is a new machine: new hostname, new machine-id.
 

@@ -1,6 +1,6 @@
 // Per-viewer conveniences in localStorage (relay URL, font size). Every access is guarded:
 // storage can be missing or blocked, and the page must work without it.
-const PREFIX = "ebpf-lab.";
+const PREFIX = "periscope.";
 
 export const prefs = {
   get(name: string, fallback: string): string {

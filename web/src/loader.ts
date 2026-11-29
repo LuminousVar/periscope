@@ -24,7 +24,7 @@ export type Manifest = {
 export type Progress = (file: string, done: number, total: number) => void;
 export type LoadStats = { fromNetwork: number; fromCache: number };
 
-const CACHE_PREFIX = "ebpf-lab-vm-";
+const CACHE_PREFIX = "periscope-vm-";
 
 export async function fetchManifest(): Promise<Manifest> {
   const res = await fetch("manifest.json", { cache: "no-cache" });

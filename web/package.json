@@ -1,5 +1,5 @@
 {
-  "name": "ebpf-wasm-sandbox-web",
+  "name": "periscope-web",
   "private": true,
   "type": "module",
   "scripts": {

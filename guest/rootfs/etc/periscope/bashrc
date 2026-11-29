@@ -18,7 +18,7 @@ if [ -r /etc/environment ]; then
   unset __l
 fi
 export LANG="${LANG:-C.UTF-8}" PAGER="${PAGER:-less}" LESS="${LESS:--R}"
-[ -r /etc/ebpf-lab/ls-colors ] && . /etc/ebpf-lab/ls-colors
+[ -r /etc/periscope/ls-colors ] && . /etc/periscope/ls-colors
 
 HISTFILE=/root/.bash_history
 HISTSIZE=5000
@@ -36,9 +36,9 @@ PS1='\[\e[1;32m\]\u@${HOSTNAME%%.*}\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
 # one tells the page that the shell is ready.
 PROMPT_COMMAND='printf "\033]0;%s@%s: %s\007" "${USER:-root}" "${HOSTNAME%%.*}" "${PWD/#$HOME/\~}"'
 
-if [ -z "${EBPF_LAB_BANNER_SHOWN:-}" ] && [ -r /etc/ebpf-lab/banner ]; then
-  export EBPF_LAB_BANNER_SHOWN=1
-  while IFS= read -r __l || [ -n "$__l" ]; do printf '%s\n' "$__l"; done < /etc/ebpf-lab/banner
+if [ -z "${PERISCOPE_BANNER_SHOWN:-}" ] && [ -r /etc/periscope/banner ]; then
+  export PERISCOPE_BANNER_SHOWN=1
+  while IFS= read -r __l || [ -n "$__l" ]; do printf '%s\n' "$__l"; done < /etc/periscope/banner
   unset __l
 fi
 
